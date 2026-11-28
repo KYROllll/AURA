@@ -421,6 +421,8 @@
     perfectPill: document.getElementById('perfectPill'),
     perfectCount: document.getElementById('perfectCount'),
     weekStrip: document.getElementById('weekStrip'),
+    weekPrev: document.getElementById('weekPrev'),
+    weekNext: document.getElementById('weekNext'),
     progressGlow: document.getElementById('progressGlow'),
     progressDate: document.getElementById('progressDate'),
     progressCard: document.getElementById('progressCard'),
@@ -2603,8 +2605,8 @@
   function renderWeek() {
     els.weekStrip.textContent = '';
 
-    /* The strip follows the open day, so stepping back a week (by swipe or by
-       a date tap) keeps the same weekday in view instead of snapping home. */
+    /* The strip follows the open day, so paging a week (by arrow or by a date
+       tap) keeps the same weekday in view instead of snapping home. */
     var anchor = fromKey(selectedKey);
     var weekStart = new Date(anchor);
     weekStart.setDate(anchor.getDate() - anchor.getDay());
@@ -2682,14 +2684,27 @@
 
       els.weekStrip.appendChild(btn);
     }
+
+    renderWeekNav(weekStart);
   }
 
-  /* The strip pages like a week view: a horizontal swipe steps one week
-     back or forward, opening the same weekday there. The new week slides in
-     from the side it came from, so the strip reads as one continuous line. */
-  var weekSwipe = { id: null, x: 0, y: 0, horizontal: false };
-  var weekSwipeEndedAt = 0;
+  /* Paging is explicit: two quiet arrows flank the strip. The forward one
+     dims out at the current week, since the app never opens a future day. */
+  function renderWeekNav(weekStart) {
+    if (!els.weekPrev || !els.weekNext) return;
+    var locked = superfocusOn();
+    var day = fromKey(todayKey);
+    var currentWeekStart = shiftKey(todayKey, -day.getDay());
+    var atCurrentWeek = keyOf(weekStart) >= currentWeekStart;
 
+    els.weekPrev.disabled = locked;
+    els.weekNext.disabled = locked || atCurrentWeek;
+    els.weekPrev.setAttribute('aria-disabled', locked ? 'true' : 'false');
+    els.weekNext.setAttribute('aria-disabled', locked || atCurrentWeek ? 'true' : 'false');
+  }
+
+  /* The new week slides in from the side it came from, so the strip reads as
+     one continuous line rather than a repaint. */
   function animateWeekStrip(direction) {
     els.weekStrip.classList.remove('wk-from-next', 'wk-from-prev');
     /* Restart the keyframes even when the same direction repeats. */
@@ -2700,70 +2715,29 @@
   function stepWeek(direction) {
     if (!direction || superfocusOn()) return;
     var next = shiftKey(selectedKey, direction * 7);
-    /* No future weeks: today is the last day the app can open. */
-    if (next > todayKey) return;
+    /* No future weeks: a forward step that would cross today lands on today,
+       which also keeps the same weekday visible when that day has passed. */
+    if (next > todayKey) {
+      if (direction < 0) return;
+      next = todayKey;
+    }
     selectedKey = next;
     renderAll();
     animateWeekStrip(direction);
   }
 
-  function onWeekPointerDown(event) {
-    if (weekSwipe.id !== null) return;
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    weekSwipe.id = event.pointerId;
-    weekSwipe.x = event.clientX;
-    weekSwipe.y = event.clientY;
-    weekSwipe.horizontal = false;
-  }
-
-  function onWeekPointerMove(event) {
-    if (weekSwipe.id !== event.pointerId) return;
-    var dx = event.clientX - weekSwipe.x;
-    var dy = event.clientY - weekSwipe.y;
-    if (!weekSwipe.horizontal) {
-      /* Ignore the first few pixels so a tap stays a tap and a vertical
-         scroll is never claimed as a swipe. */
-      if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return;
-      weekSwipe.horizontal = true;
-      try { els.weekStrip.setPointerCapture(event.pointerId); } catch (err) {}
+  function bindWeekNav() {
+    if (els.weekPrev) {
+      els.weekPrev.addEventListener('click', function () { stepWeek(-1); });
     }
-    if (event.cancelable) event.preventDefault();
-  }
-
-  function onWeekPointerEnd(event) {
-    if (weekSwipe.id !== event.pointerId) return;
-    var dx = event.clientX - weekSwipe.x;
-    var dy = event.clientY - weekSwipe.y;
-    var horizontal = weekSwipe.horizontal;
-    weekSwipe.id = null;
-    weekSwipe.horizontal = false;
-    if (!horizontal) return;
-    /* The click that follows a swipe belongs to the gesture, not the day. */
-    weekSwipeEndedAt = Date.now();
-    if (Math.abs(dx) < 34 || Math.abs(dx) < Math.abs(dy)) return;
-    stepWeek(dx < 0 ? 1 : -1);
-  }
-
-  function onWeekPointerCancel(event) {
-    if (weekSwipe.id !== event.pointerId) return;
-    weekSwipe.id = null;
-    weekSwipe.horizontal = false;
-  }
-
-  function bindWeekSwipe() {
-    if (!els.weekStrip) return;
-    els.weekStrip.addEventListener('pointerdown', onWeekPointerDown);
-    els.weekStrip.addEventListener('pointermove', onWeekPointerMove, { passive: false });
-    els.weekStrip.addEventListener('pointerup', onWeekPointerEnd);
-    els.weekStrip.addEventListener('pointercancel', onWeekPointerCancel);
-    els.weekStrip.addEventListener('click', function (event) {
-      if (Date.now() - weekSwipeEndedAt > 450) return;
-      event.preventDefault();
-      event.stopPropagation();
-    }, true);
-    els.weekStrip.addEventListener('animationend', function () {
-      els.weekStrip.classList.remove('wk-from-next', 'wk-from-prev');
-    });
+    if (els.weekNext) {
+      els.weekNext.addEventListener('click', function () { stepWeek(1); });
+    }
+    if (els.weekStrip) {
+      els.weekStrip.addEventListener('animationend', function () {
+        els.weekStrip.classList.remove('wk-from-next', 'wk-from-prev');
+      });
+    }
   }
 
   /* Workouts keep their own scheduled window; the studio uses it to preload
@@ -6067,7 +6041,7 @@
     els.authCodeInput.addEventListener('input', handleCodeInput);
     els.authCodeInput.addEventListener('paste', handleCodePaste);
   }
-  bindWeekSwipe();
+  bindWeekNav();
   if (els.signOutBtn) els.signOutBtn.addEventListener('click', handleSignOut);
   els.sheetDelete.addEventListener('click', deleteFromSheet);
   els.sheetClose.addEventListener('click', closeSheet);

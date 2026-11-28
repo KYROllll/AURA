@@ -22,7 +22,7 @@ Open **http://localhost:8080**. The service worker and Home Screen install need 
 2. **Share → Add to Home Screen**.
 3. Launch it from the Home Screen — it runs standalone, respects the notch and home indicator, and works offline.
 
-The service worker uses cache `aura-v48` (SHELL_VERSION in `sw.js`) and calls `skipWaiting` + `clients.claim`, so an existing Home Screen install picks up the current palette, the new app icons and the in-app mark on the next launch.
+The service worker uses cache `aura-v49` (SHELL_VERSION in `sw.js`) and calls `skipWaiting` + `clients.claim`, so an existing Home Screen install picks up the current palette, the new app icons and the in-app mark on the next launch.
 
 **Shell updates can never mix versions.** Every script and stylesheet is requested with the shell version (`app.js?v=42`, `style.css?v=42`), and `sw.js` caches with exact matching, so a new `index.html` can never be paired with an older cached `app.js` — the failure that once left `#authGate` hidden on live installs. The worker precaches with `cache: 'reload'` (GitHub Pages sends `max-age=600`, so the HTTP cache is not trusted), `register()` uses `updateViaCache: 'none'`, and the app checks `registration.update()` on load and whenever it returns to the foreground, takes over a waiting worker immediately, and reloads once when a newer worker claims the page. Bump `SHELL_VERSION` (and the `?v=` queries) together with any shell change.
 
@@ -152,7 +152,7 @@ Every tab has its own header action: **+** on Ideal Day and Non-Negotiables, and
 | Add a task | **+** in the *Ideal Day* header |
 | Add a non-negotiable | **+** in the *Non-Negotiables* header |
 | Delete a task, habit or challenge | Reveal **×** (pencil / edit) → tap it → **press and hold** to confirm → `✓` toast |
-| Review an earlier day | Tap a day in the week strip, or swipe the strip left/right to page week by week — it shows that date's own tasks and ticks, and its tasks can be edited or deleted right there |
+| Review an earlier day | Tap a day in the week strip, or use the arrows beside it to page week by week — it shows that date's own tasks and ticks, and its tasks can be edited or deleted right there |
 | Enter Superfocus | Flip the switch on the **Superfocus** card. Today stays put; the logo, week strip, scale and section headers blur back |
 | Choose what stays sharp | Tap a task or challenge action on Today — it stays crisp, every other row dims. Tap it again to release it |
 | Leave Superfocus | Tap the same switch again (or press Escape) — the rest of Today comes back; there is no separate banner to dismiss |
@@ -168,7 +168,7 @@ The task sheet has four fields: **Task**, **Why it matters** (the purpose line u
 
 ## What's on screen
 
-**Week strip** — the Sunday-to-Saturday week of the open day. A horizontal swipe pages to the week before or after and opens the same weekday there, with the new week sliding in from the side it came from; a tap still selects a date, and no future week can be opened. Each pill shows the weekday and date, then a spaced status marker: an open/current day carries a glowing emerald dot when it is on track (at or above the 67% threshold) and a red dot when it is scheduled but still below it. Once a scheduled day is closed, a winning day becomes a green `✓` and a losing day a red `✕`. A date with nothing scheduled stays neutral — a dim grey dot, no red mark and no LOSS. A rest day carries a violet moon instead of a ✓ or ✕, so it never reads as a missed day. Today is highlighted, the selected day is a dark-glass pill with a soft champagne edge, and future days stay disabled. The marker keeps its own status colour inside the pill, so a won day still reads green.
+**Week strip** — the Sunday-to-Saturday week of the open day. Two quiet arrows flank the strip and page to the week before or after, opening the same weekday there, with the new week sliding in from the side it came from; a tap still selects a date, and no future week can be opened — the forward arrow dims out on the current week and both arrows mute while Superfocus owns the screen. Paging is explicit, so horizontal dragging and swiping never move the week and a vertical scroll always stays a scroll. Each pill shows the weekday and date, then a spaced status marker: an open/current day carries a glowing emerald dot when it is on track (at or above the 67% threshold) and a red dot when it is scheduled but still below it. Once a scheduled day is closed, a winning day becomes a green `✓` and a losing day a red `✕`. A date with nothing scheduled stays neutral — a dim grey dot, no red mark and no LOSS. A rest day carries a violet moon instead of a ✓ or ✕, so it never reads as a missed day. Today is highlighted, the selected day is a dark-glass pill with a soft champagne edge, and future days stay disabled. The marker keeps its own status colour inside the pill, so a won day still reads green.
 
 **Calendar** — a Sunday-first month grid. Each elapsed day is coloured by its real outcome: green for a WIN, red for a LOSS, and a quiet neutral tile when nothing was scheduled; future days are faded and disabled. Today is the exception: until its threshold is cleared or the day closes, it shows a small red dot instead of a full `L`, and it is left out of the month's Loss tally — an open day is not a loss yet. Six summary tiles sit under the grid in the same indigo-glass style: the month's **Win**, **Loss** and **Rest** counts, the **Current streak** and **Best streak** runs, and the month's **Win rate**. Streaks are read straight from the stored day records — consecutive WIN days, where rest days and days that carried nothing scheduled are neutral (they neither add to a run nor break it) and only a LOSS ends it — so they can never drift from the grid. A run only becomes a streak on its **second** day: one standalone win is still `0`, two wins in a row read `1`, and a green run on the 24th, 25th and 26th reads `2` in **Current streak**. The header pill reads the same number because it calls the same `winStreaks()` walk. The arrows step through months, today carries a gold ring, and tapping any day jumps to that date on Today. A rest day is a violet neutral tile marked `R`: never red, never a win, and excluded from the win and win-rate tally. The same `dayResult` helper feeds the card, the week strip and the calendar, so they can never disagree.
 
@@ -304,7 +304,7 @@ supabase-client.js         Tiny Supabase Auth + PostgREST client (publishable ke
 supabase/aura_user_state.sql  Table + RLS policies for the per-user cloud state
 supabase/email-templates/   Branded AURA code email: code only, no links, no provider branding
 manifest.json              PWA manifest (AURA, standalone, portrait)
-sw.js                      Offline cache — aura-v48, versioned shell assets
+sw.js                      Offline cache — aura-v49, versioned shell assets
 AURALOGO.png               Official logo tile (source for every app icon)
 AURALOGO-ONLY.png          Wordmark alone, alpha cut (source for the in-app mark)
 assets/aura-mark.png       Header/footer mark, trimmed and scaled from AURALOGO-ONLY

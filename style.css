@@ -468,7 +468,65 @@ button {
 
 /* ============================== WEEK STRIP ============================== */
 
+/* Explicit paging: two quiet arrows sit outside the strip, so the week moves
+   only when asked and every vertical scroll or tap stays untouched. */
+.weeknav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.weeknav-arrow {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 44px;
+  padding: 0;
+  border-radius: 13px;
+  border: 1px solid rgba(168, 162, 180, 0.14);
+  background: linear-gradient(180deg, rgba(168, 162, 180, 0.08), rgba(168, 162, 180, 0.03));
+  color: var(--ink-dim);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: color 0.22s var(--ease), border-color 0.22s var(--ease),
+    background 0.22s var(--ease), opacity 0.22s var(--ease);
+}
+
+.weeknav-arrow svg {
+  width: 15px;
+  height: 15px;
+}
+
+.weeknav-arrow:active:not(:disabled) {
+  color: var(--gold-bright);
+  border-color: rgba(245, 201, 78, 0.34);
+  background: rgba(245, 201, 78, 0.12);
+}
+
+/* A week that cannot be opened dims to a whisper instead of disappearing, so
+   the strip keeps its shape and the limit is legible rather than surprising. */
+.weeknav-arrow:disabled {
+  opacity: 0.24;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .weeknav-arrow:hover:not(:disabled) {
+    color: var(--gold-bright);
+    border-color: rgba(245, 201, 78, 0.3);
+    background: rgba(245, 201, 78, 0.1);
+  }
+}
+
+.weeknav-arrow:focus-visible {
+  outline: none;
+  border-color: rgba(245, 201, 78, 0.6);
+  box-shadow: 0 0 0 2px rgba(245, 201, 78, 0.16);
+}
+
 .weekstrip {
+  flex: 1 1 auto;
+  min-width: 0;
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   gap: 5px;
@@ -477,8 +535,6 @@ button {
   background: linear-gradient(180deg, rgba(26, 18, 50, 0.9), rgba(15, 10, 32, 0.9));
   border: 1px solid var(--line-soft);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
-  /* A horizontal swipe pages the week; a vertical drag still scrolls. */
-  touch-action: pan-y;
   -webkit-user-select: none;
   user-select: none;
 }
@@ -6053,7 +6109,7 @@ body.rest-day .focus-card {
    the day's tasks is left to look at. The rows themselves stay legible and
    tappable: choosing happens by tapping a task in place. */
 body.superfocus .topbar,
-body.superfocus .weekstrip,
+body.superfocus .weeknav,
 body.superfocus .progress-card,
 body.superfocus .foot {
   filter: blur(7px) saturate(75%);
@@ -6110,7 +6166,7 @@ body.superfocus .tabbar {
 
 @media (prefers-reduced-motion: reduce) {
     body.superfocus .topbar,
-  body.superfocus .weekstrip,
+  body.superfocus .weeknav,
   body.superfocus .progress-card,
   body.superfocus .foot,
   .view.is-focusing .section-head,
