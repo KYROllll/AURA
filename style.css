@@ -477,6 +477,35 @@ button {
   background: linear-gradient(180deg, rgba(26, 18, 50, 0.9), rgba(15, 10, 32, 0.9));
   border: 1px solid var(--line-soft);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  /* A horizontal swipe pages the week; a vertical drag still scrolls. */
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@keyframes wkFromNext {
+  from { opacity: 0.4; transform: translateX(16px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes wkFromPrev {
+  from { opacity: 0.4; transform: translateX(-16px); }
+  to { opacity: 1; transform: none; }
+}
+
+.weekstrip.wk-from-next {
+  animation: wkFromNext 0.22s var(--ease) both;
+}
+
+.weekstrip.wk-from-prev {
+  animation: wkFromPrev 0.22s var(--ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .weekstrip.wk-from-next,
+  .weekstrip.wk-from-prev {
+    animation: none;
+  }
 }
 
 .wk {
@@ -5483,6 +5512,22 @@ body.demo-open {
   color: #fecaca;
 }
 
+/* Today stays undecided until the day closes: a small red dot marks it as
+   open, so an unfinished day never reads like a closed loss. */
+.cal-cell.is-pending {
+  color: var(--ink);
+}
+
+.cal-mark.is-pending {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--red);
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.65);
+  opacity: 1;
+}
+
 .cal-cell.is-empty {
   color: var(--muted-dim);
 }
@@ -6266,7 +6311,8 @@ body.is-locked .app {
 
 /* One field holds the whole code, whatever length the project issues, so a
    pasted 8-digit code lands intact and the form can never get stuck on the
-   sixth box. The digits are spaced out to keep the code readable at a glance. */
+   sixth box. Six digits verify themselves; a longer code waits for the
+   button. The digits are spaced out to keep the code readable at a glance. */
 .field .auth-code-input {
   height: 58px;
   padding: 0 14px;

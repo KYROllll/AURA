@@ -609,9 +609,13 @@
   var resendTimer = 0;
   /* The project issues codes of its own length (Supabase allows 6 to 10). AURA
      accepts any of them rather than assuming six: a single field takes the
-     whole code, so the length can never leave the form stuck. */
+     whole code, so the length can never leave the form stuck. A six-digit
+     code verifies itself as soon as it is complete, and the button stays for
+     any longer code. */
   var CODE_MIN = 6;
   var CODE_MAX = 10;
+  var CODE_AUTO_SUBMIT = 6;
+  var autoSubmittedCode = '';
   var RESEND_SECONDS = 30;
 
   var state = loadState();
@@ -738,6 +742,18 @@
     } catch (err) {}
   }
 
+  /* After a rejected code, the caret goes to the end of what is still there:
+     a mistyped digit can be fixed, and a longer project code can be finished
+     instead of retyped after the automatic attempt at six digits. */
+  function focusCodeEnd() {
+    if (!els.authCodeInput) return;
+    try {
+      els.authCodeInput.focus();
+      var end = els.authCodeInput.value.length;
+      els.authCodeInput.setSelectionRange(end, end);
+    } catch (err) {}
+  }
+
   function setAuthBusy(busy, label) {
     if (!els.authSubmit) return;
     els.authSubmit.disabled = !!busy;
@@ -775,8 +791,9 @@
       els.authTitle.textContent = inCode ? 'Enter your code' : 'Enter your email';
     }
     if (els.authNote) {
+      /* No period after the address: it reads like part of the email. */
       els.authNote.textContent = inCode
-        ? 'We emailed a sign-in code to ' + authAddress + '.'
+        ? 'We emailed a sign-in code to ' + authAddress
         : 'Your plan, habits and streaks, synced across your devices.';
     }
     if (els.authNote) els.authNote.hidden = false;
@@ -792,6 +809,7 @@
 
     if (inCode) {
       setCodeValue('');
+      autoSubmittedCode = '';
       window.setTimeout(focusCode, 60);
       return;
     }
@@ -810,14 +828,26 @@
     }, 60);
   }
 
+  /* A complete six-digit code verifies itself. The remembered value stops a
+     repeated input event from firing the same request twice, and a value of
+     any other length (a longer project code) waits for the button. */
+  function maybeAutoSubmitCode(code) {
+    if (code.length !== CODE_AUTO_SUBMIT || code === autoSubmittedCode) return;
+    if (authBusy) return;
+    autoSubmittedCode = code;
+    submitCode();
+  }
+
   /* One field, any code length: digits only, spaces or dashes from a pasted
-     email are dropped, and nothing auto-submits on a guessed digit count. */
+     email are dropped, and a six-digit code submits without a tap. */
   function handleCodeInput(event) {
     var field = event && event.target ? event.target : els.authCodeInput;
     if (!field || field !== els.authCodeInput) return;
     var clean = String(field.value || '').replace(/\D/g, '').slice(0, CODE_MAX);
     if (field.value !== clean) field.value = clean;
     if (clean) setAuthError('');
+    if (clean.length !== CODE_AUTO_SUBMIT) autoSubmittedCode = '';
+    maybeAutoSubmitCode(clean);
   }
 
   function handleCodePaste(event) {
@@ -830,6 +860,7 @@
     event.preventDefault();
     setCodeValue(digits);
     setAuthError('');
+    maybeAutoSubmitCode(codeValue());
   }
 
   /* The email step can never appear before the access-code step: a locked
@@ -954,7 +985,7 @@
       await sb.sendCode(email);
       authAddress = email;
       setAuthStep('code');
-      setAuthMessage('Code sent to ' + email + '.');
+      setAuthMessage('Code sent to ' + email);
       startResendCountdown(RESEND_SECONDS);
     } catch (err) {
       setAuthError(mapAuthError(err, 'email'));
@@ -987,8 +1018,10 @@
       await onSignedIn(session);
     } catch (err) {
       setAuthError(mapAuthError(err, 'code'));
-      setCodeValue('');
-      focusCode();
+      /* A wrong code stays in the field so one digit can be corrected, and a
+         six-digit automatic attempt never strands a longer project code. */
+      autoSubmittedCode = '';
+      focusCodeEnd();
     } finally {
       authBusy = false;
       setAuthBusy(false);
@@ -1014,6 +1047,7 @@
       await sb.sendCode(authAddress);
       setAuthMessage('A new code is on its way.');
       setCodeValue('');
+      autoSubmittedCode = '';
       focusCode();
       startResendCountdown(RESEND_SECONDS);
     } catch (err) {
@@ -2569,9 +2603,11 @@
   function renderWeek() {
     els.weekStrip.textContent = '';
 
-    var today = fromKey(todayKey);
-    var weekStart = new Date(today);
-    weekStart.setDate(today.getDate() - today.getDay());
+    /* The strip follows the open day, so stepping back a week (by swipe or by
+       a date tap) keeps the same weekday in view instead of snapping home. */
+    var anchor = fromKey(selectedKey);
+    var weekStart = new Date(anchor);
+    weekStart.setDate(anchor.getDate() - anchor.getDay());
 
     for (var i = 0; i < 7; i++) {
       var d = new Date(weekStart);
@@ -2595,6 +2631,7 @@
       dot.setAttribute('aria-hidden', 'true');
 
       /* An open day carries a live dot; a closed day carries its final mark.
+         The current day before its threshold is still a red dot, not a loss.
          Rest days get their own neutral moon, never a red cross. Empty days
          stay neutral — never a red mark for having nothing planned. */
       if (result.rest) {
@@ -2645,6 +2682,88 @@
 
       els.weekStrip.appendChild(btn);
     }
+  }
+
+  /* The strip pages like a week view: a horizontal swipe steps one week
+     back or forward, opening the same weekday there. The new week slides in
+     from the side it came from, so the strip reads as one continuous line. */
+  var weekSwipe = { id: null, x: 0, y: 0, horizontal: false };
+  var weekSwipeEndedAt = 0;
+
+  function animateWeekStrip(direction) {
+    els.weekStrip.classList.remove('wk-from-next', 'wk-from-prev');
+    /* Restart the keyframes even when the same direction repeats. */
+    void els.weekStrip.offsetWidth;
+    els.weekStrip.classList.add(direction > 0 ? 'wk-from-next' : 'wk-from-prev');
+  }
+
+  function stepWeek(direction) {
+    if (!direction || superfocusOn()) return;
+    var next = shiftKey(selectedKey, direction * 7);
+    /* No future weeks: today is the last day the app can open. */
+    if (next > todayKey) return;
+    selectedKey = next;
+    renderAll();
+    animateWeekStrip(direction);
+  }
+
+  function onWeekPointerDown(event) {
+    if (weekSwipe.id !== null) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    weekSwipe.id = event.pointerId;
+    weekSwipe.x = event.clientX;
+    weekSwipe.y = event.clientY;
+    weekSwipe.horizontal = false;
+  }
+
+  function onWeekPointerMove(event) {
+    if (weekSwipe.id !== event.pointerId) return;
+    var dx = event.clientX - weekSwipe.x;
+    var dy = event.clientY - weekSwipe.y;
+    if (!weekSwipe.horizontal) {
+      /* Ignore the first few pixels so a tap stays a tap and a vertical
+         scroll is never claimed as a swipe. */
+      if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return;
+      weekSwipe.horizontal = true;
+      try { els.weekStrip.setPointerCapture(event.pointerId); } catch (err) {}
+    }
+    if (event.cancelable) event.preventDefault();
+  }
+
+  function onWeekPointerEnd(event) {
+    if (weekSwipe.id !== event.pointerId) return;
+    var dx = event.clientX - weekSwipe.x;
+    var dy = event.clientY - weekSwipe.y;
+    var horizontal = weekSwipe.horizontal;
+    weekSwipe.id = null;
+    weekSwipe.horizontal = false;
+    if (!horizontal) return;
+    /* The click that follows a swipe belongs to the gesture, not the day. */
+    weekSwipeEndedAt = Date.now();
+    if (Math.abs(dx) < 34 || Math.abs(dx) < Math.abs(dy)) return;
+    stepWeek(dx < 0 ? 1 : -1);
+  }
+
+  function onWeekPointerCancel(event) {
+    if (weekSwipe.id !== event.pointerId) return;
+    weekSwipe.id = null;
+    weekSwipe.horizontal = false;
+  }
+
+  function bindWeekSwipe() {
+    if (!els.weekStrip) return;
+    els.weekStrip.addEventListener('pointerdown', onWeekPointerDown);
+    els.weekStrip.addEventListener('pointermove', onWeekPointerMove, { passive: false });
+    els.weekStrip.addEventListener('pointerup', onWeekPointerEnd);
+    els.weekStrip.addEventListener('pointercancel', onWeekPointerCancel);
+    els.weekStrip.addEventListener('click', function (event) {
+      if (Date.now() - weekSwipeEndedAt > 450) return;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
+    els.weekStrip.addEventListener('animationend', function () {
+      els.weekStrip.classList.remove('wk-from-next', 'wk-from-prev');
+    });
   }
 
   /* Workouts keep their own scheduled window; the studio uses it to preload
@@ -4970,11 +5089,16 @@
       var future = key > todayKey;
       var result = future ? null : dayResult(key);
       var rest = !future && result.rest;
+      /* Today is not lost until it is over: until the threshold is cleared (or
+         the day closes), its cell carries a small red dot, not an L. */
+      var pending = !future && key === todayKey && !rest &&
+        result.total > 0 && !result.won;
       var stateName = future ? 'future'
         : rest ? 'rest'
-          : (result.total === 0 ? 'empty' : (result.won ? 'win' : 'loss'));
+          : pending ? 'pending'
+            : (result.total === 0 ? 'empty' : (result.won ? 'win' : 'loss'));
       if (!future && rest) rests += 1;
-      else if (!future && result.total) {
+      else if (!future && result.total && !pending) {
         if (result.won) wins += 1;
         else losses += 1;
       }
@@ -4985,8 +5109,10 @@
       cell.type = 'button';
       cell.appendChild(makeEl('span', 'cal-day', String(day)));
       if (!future) {
-        cell.appendChild(makeEl('span', 'cal-mark',
-          rest ? 'R' : result.total === 0 ? '·' : (result.won ? 'W' : 'L')));
+        cell.appendChild(pending
+          ? makeEl('span', 'cal-mark is-pending')
+          : makeEl('span', 'cal-mark',
+            rest ? 'R' : result.total === 0 ? '·' : (result.won ? 'W' : 'L')));
       }
 
       var label = date.toLocaleDateString(undefined, {
@@ -4995,8 +5121,10 @@
       label += future ? ' — not yet'
         : rest ? ' — rest day, streak frozen'
           : result.total === 0 ? ' — nothing scheduled'
-            : ' — ' + (result.won ? 'WIN' : 'LOSS') + ', ' + result.done +
-              ' of ' + result.total + ' done';
+            : pending ? ' — today, still open, ' + result.done + ' of ' +
+              result.total + ' done'
+              : ' — ' + (result.won ? 'WIN' : 'LOSS') + ', ' + result.done +
+                ' of ' + result.total + ' done';
       cell.setAttribute('aria-label', label);
       cell.title = label;
       if (future) {
@@ -5939,6 +6067,7 @@
     els.authCodeInput.addEventListener('input', handleCodeInput);
     els.authCodeInput.addEventListener('paste', handleCodePaste);
   }
+  bindWeekSwipe();
   if (els.signOutBtn) els.signOutBtn.addEventListener('click', handleSignOut);
   els.sheetDelete.addEventListener('click', deleteFromSheet);
   els.sheetClose.addEventListener('click', closeSheet);
