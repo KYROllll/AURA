@@ -6215,12 +6215,20 @@ body.superfocus .tabbar {
   text-align: center;
 }
 
-.access-gate-kicker {
-  margin: 0 0 6px;
-  font-size: 12px;
-  letter-spacing: 0.22em;
-  color: var(--gold);
-  font-weight: 700;
+/* The header mark, straight on the gate card: same asset and alpha edge as
+   .brand-logo, so the wordmark never becomes a plain text stand-in. */
+.access-gate-logo {
+  margin: 0 auto 12px;
+  display: block;
+  line-height: 0;
+}
+
+.access-gate-logo img {
+  display: block;
+  width: 132px;
+  height: auto;
+  margin: 0 auto;
+  filter: drop-shadow(0 0 14px rgba(255, 168, 52, 0.2));
 }
 
 .access-gate-title {
