@@ -301,6 +301,137 @@
     });
   }
 
+  /* ------------------------------- realtime -------------------------------- */
+
+  /* Live row changes over the realtime socket: `postgres_changes` on this
+     user's row only. It is a fast path, never the source of truth — the app
+     re-reads the row through REST when a change arrives, and on focus,
+     visibility and pageshow even if this socket never connects. */
+  function realtimeUrl(session) {
+    var c = config();
+    if (!c.url || !c.key) return '';
+    var base = c.url.replace(/^http/i, 'ws');
+    var token = session && session.access_token ? session.access_token : '';
+    return base + '/realtime/v1/websocket?apikey=' + encodeURIComponent(c.key) +
+      '&vsn=1.0.0' + (token ? '&access_token=' + encodeURIComponent(token) : '');
+  }
+
+  function watchState(userId, onchange) {
+    if (!userId || typeof window.WebSocket !== 'function') return null;
+    var topic = 'realtime:aura_state_' + userId;
+    var socket = null;
+    var closed = false;
+    var ref = 0;
+    var heartbeatTimer = 0;
+    var retryTimer = 0;
+    var retry = 0;
+
+    function nextRef() { ref += 1; return String(ref); }
+
+    function send(message) {
+      try {
+        if (socket && socket.readyState === 1) socket.send(JSON.stringify(message));
+      } catch (err) {}
+    }
+
+    function heartbeat() {
+      send({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: nextRef() });
+    }
+
+    function join() {
+      var session = readSession();
+      send({
+        topic: topic,
+        event: 'phx_join',
+        ref: nextRef(),
+        payload: {
+          config: {
+            broadcast: { self: false },
+            presence: { key: '' },
+            postgres_changes: [{
+              event: '*',
+              schema: 'public',
+              table: TABLE,
+              filter: 'user_id=eq.' + userId
+            }]
+          },
+          access_token: session && session.access_token ? session.access_token : ''
+        }
+      });
+    }
+
+    function schedule() {
+      if (closed || retryTimer) return;
+      var delay = Math.min(30000, 2000 * Math.pow(2, Math.min(retry, 4)));
+      retry += 1;
+      retryTimer = window.setTimeout(function () {
+        retryTimer = 0;
+        connect();
+      }, delay);
+    }
+
+    function connect() {
+      if (closed) return;
+      var url = realtimeUrl(readSession());
+      if (!url) return;
+      try {
+        socket = new window.WebSocket(url);
+      } catch (err) {
+        socket = null;
+        schedule();
+        return;
+      }
+
+      socket.onopen = function () {
+        retry = 0;
+        join();
+        if (heartbeatTimer) window.clearInterval(heartbeatTimer);
+        heartbeatTimer = window.setInterval(heartbeat, 25000);
+        heartbeat();
+      };
+
+      socket.onmessage = function (event) {
+        var message = null;
+        try { message = JSON.parse(event.data); } catch (err) { return; }
+        if (!message) return;
+        if (message.event === 'postgres_changes') {
+          if (typeof onchange === 'function') onchange();
+          return;
+        }
+        if (message.event === 'phx_error' || message.event === 'phx_close') schedule();
+      };
+
+      socket.onclose = function () {
+        if (heartbeatTimer) window.clearInterval(heartbeatTimer);
+        heartbeatTimer = 0;
+        schedule();
+      };
+
+      socket.onerror = function () {};
+    }
+
+    connect();
+
+    return {
+      close: function () {
+        closed = true;
+        if (heartbeatTimer) window.clearInterval(heartbeatTimer);
+        if (retryTimer) window.clearTimeout(retryTimer);
+        heartbeatTimer = 0;
+        retryTimer = 0;
+        try { if (socket) socket.close(); } catch (err) {}
+        socket = null;
+      },
+      /* A refreshed token is picked up on the next reconnect; the join payload
+         reads it fresh each time. */
+      reconnect: function () {
+        if (closed) return;
+        try { if (socket) socket.close(); } catch (err) {}
+        schedule();
+      }
+    };
+  }
+
   window.AuraSupabase = {
     configured: configured,
     config: config,
@@ -312,6 +443,7 @@
     signOut: signOut,
     loadState: loadState,
     saveState: saveState,
+    watchState: watchState,
     readSession: readSession,
     clearSession: clearSession
   };

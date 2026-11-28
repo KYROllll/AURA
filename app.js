@@ -569,20 +569,27 @@
 
   var sb = window.AuraSupabase || null;
 
-  /* Whether a local AURA save existed before this boot. A fresh device must
-     not merge its seeded demo data into an existing cloud account. */
-  var hadLocalState = (function () {
-    try { return !!window.localStorage.getItem(STORAGE_KEY); } catch (err) { return false; }
-  })();
-
   var cloud = {
     user: null,
+    writeFails: 0,
     saveTimer: 0,
     retryTimer: 0,
     hydrateTimer: 0,
+    refreshTimer: 0,
     saving: false,
     dirty: false,
+    hydrating: false,
     blocked: false,
+    /* A local edit that has not reached the row yet. While it exists the
+       mirror holds still, so the edit cannot be overwritten by a read. */
+    pendingWrite: false,
+    /* Set while a fetched snapshot is being written into local storage, so
+       adopting it never schedules an upload of itself. */
+    applying: false,
+    refreshing: false,
+    refreshAgain: false,
+    watch: null,
+    watchToken: '',
     savePromise: null,
     resolveSave: null
   };
@@ -1847,7 +1854,9 @@
 
   var saveWarned = false;
 
-  function save() {
+  /* Writes the current state to this device only. Used both by save() and by
+     a snapshot arriving from the cloud (which must never echo back up). */
+  function persistLocal() {
     var payload;
     try {
       payload = JSON.stringify(state);
@@ -1862,10 +1871,14 @@
         toast('This device isn’t saving progress');
       }
     }
+  }
+
+  function save() {
+    persistLocal();
 
     /* Local storage stays the instant, offline fallback. The cloud copy is
        debounced so a burst of ticks becomes one upsert. */
-    if (!cloud.hydrating && cloud.user) scheduleCloudSave();
+    if (!cloud.hydrating && !cloud.applying && cloud.user) scheduleCloudSave();
   }
 
   /* --------------------------- cloud sync -------------------------------- */
@@ -1967,14 +1980,27 @@
 
     cloud.saving = true;
     cloud.dirty = false;
+    cloud.pendingWrite = true;
     cloud.savePromise = new Promise(function (resolve) { cloud.resolveSave = resolve; });
     var snapshot = JSON.parse(JSON.stringify(state));
     try {
       await sb.saveState(cloud.user.id, snapshot, options);
+      cloud.pendingWrite = false;
+      cloud.writeFails = 0;
       setSyncStatus('Synced to cloud', 'synced');
     } catch (err) {
       cloud.dirty = true;
+      cloud.writeFails = (cloud.writeFails || 0) + 1;
       setSyncStatus('Saved locally · retrying', 'error');
+      /* A write the account keeps refusing (expired rights, a changed schema)
+         must not freeze the mirror forever: after a few tries the row leads
+         again, and the next read puts this device back on it. */
+      if (cloud.writeFails >= 5) {
+        cloud.writeFails = 0;
+        cloud.pendingWrite = false;
+        cloud.dirty = false;
+        scheduleCloudRefresh(1000);
+      }
       if (cloud.retryTimer) window.clearTimeout(cloud.retryTimer);
       cloud.retryTimer = window.setTimeout(function () {
         cloud.retryTimer = 0;
@@ -1992,68 +2018,56 @@
     }
   }
 
-  function mergeById(localList, cloudList) {
-    var out = [];
-    var index = {};
-    (cloudList || []).forEach(function (item) {
-      if (!item || !item.id) return;
-      index[item.id] = out.length;
-      out.push(item);
-    });
-    (localList || []).forEach(function (item) {
-      if (!item || !item.id || index[item.id] != null) return;
-      index[item.id] = out.length;
-      out.push(item);
-    });
-    return out;
+  /* The row is the account's truth, so nothing is merged: a snapshot either
+     matches this device or replaces it. A task deleted on one device must
+     stay deleted on the others instead of being resurrected by a stale copy. */
+  function canonical(value) {
+    if (Array.isArray(value)) {
+      return '[' + value.map(canonical).join(',') + ']';
+    }
+    if (value && typeof value === 'object') {
+      var keys = Object.keys(value).sort();
+      var parts = [];
+      for (var i = 0; i < keys.length; i += 1) {
+        parts.push(JSON.stringify(keys[i]) + ':' + canonical(value[keys[i]]));
+      }
+      return '{' + parts.join(',') + '}';
+    }
+    return JSON.stringify(value === undefined ? null : value);
   }
 
-  /* Cloud is authoritative, but local-only days and items are kept so a
-     device that was offline does not lose work on its first sign-in. */
-  function mergeStates(localState, cloudState) {
-    if (!cloudState) return localState;
-    if (!localState) return cloudState;
+  /* jsonb does not keep the key order it was given, so the comparison runs on
+     a canonical form and a round-trip that changes nothing changes nothing
+     on screen either. */
+  function sameState(a, b) {
+    try {
+      var left = normalizeState(a);
+      var right = normalizeState(b);
+      if (!left || !right) return false;
+      /* Which tab is open is this device's own choice, not the account's. */
+      delete left.view;
+      delete right.view;
+      return canonical(left) === canonical(right);
+    } catch (err) {
+      return false;
+    }
+  }
 
-    var days = {};
-    Object.keys(cloudState.days || {}).forEach(function (key) {
-      days[key] = cloudState.days[key];
-    });
-    Object.keys(localState.days || {}).forEach(function (key) {
-      var localDay = localState.days[key];
-      var cloudDay = days[key];
-      if (!cloudDay) {
-        days[key] = localDay;
-        return;
-      }
-      var done = (cloudDay.done || []).slice();
-      (localDay.done || []).forEach(function (id) {
-        if (done.indexOf(id) === -1) done.push(id);
-      });
-      days[key] = {
-        items: mergeById(localDay.items, cloudDay.items),
-        done: done
-      };
-    });
-
-    var restDays = {};
-    Object.keys(cloudState.restDays || {}).forEach(function (key) {
-      restDays[key] = true;
-    });
-    Object.keys(localState.restDays || {}).forEach(function (key) {
-      restDays[key] = true;
-    });
-
-    return {
-      v: 3,
-      view: cloudState.view || localState.view || 'today',
-      tasks: mergeById(localState.tasks, cloudState.tasks),
-      days: days,
-      restDays: restDays,
-      challenges: mergeById(localState.challenges, cloudState.challenges),
-      programs: mergeById(localState.programs, cloudState.programs),
-      workouts: mergeById(localState.workouts, cloudState.workouts),
-      focus: cloudState.focus || localState.focus || { active: false, targets: [] }
-    };
+  /* Replace this device's copy with the account's snapshot, exactly — the
+     local write is deliberate and must not schedule an upload of itself. */
+  function adoptCloudState(snapshot) {
+    var next = normalizeState(snapshot) || freshAccountState();
+    /* The account holds the work; the open tab stays where this device put
+       it, so a change on the phone never yanks the laptop off its screen. */
+    next.view = view;
+    cloud.applying = true;
+    state = next;
+    view = state.view;
+    if (selectedKey > todayKey) selectedKey = todayKey;
+    persistLocal();
+    cloud.applying = false;
+    renderAll();
+    updateAccountUI();
   }
 
   function readStateOwner() {
@@ -2111,7 +2125,110 @@
       hydrateCloudState(cloud.user);
       return;
     }
-    if (cloud.dirty && !cloud.saveTimer) flushCloudSave();
+    syncCloudNow(0);
+  }
+
+  /* --------------------------- live mirror -------------------------------- */
+
+  /* Re-read the row shortly after something says it may have changed. Reads
+     are grouped, so focus + a realtime event + a repaint become one request. */
+  function scheduleCloudRefresh(delay) {
+    if (!cloud.user || !sb) return;
+    if (cloud.refreshTimer) window.clearTimeout(cloud.refreshTimer);
+    cloud.refreshTimer = window.setTimeout(function () {
+      cloud.refreshTimer = 0;
+      refreshCloudState();
+    }, typeof delay === 'number' ? delay : 300);
+  }
+
+  /* A local edit that has not landed owns the screen until it does, so a read
+     can never replace it mid-flight. Everything else adopts the row as is. */
+  function localWritePending() {
+    return !!(cloud.saving || cloud.dirty || cloud.pendingWrite);
+  }
+
+  async function refreshCloudState() {
+    var user = cloud.user;
+    if (!user || !sb) return;
+    if (cloud.hydrating) return;
+    if (cloud.refreshing) {
+      cloud.refreshAgain = true;
+      return;
+    }
+    if (localWritePending()) {
+      if (cloud.dirty && !cloud.saveTimer) flushCloudSave();
+      return;
+    }
+
+    cloud.refreshing = true;
+    try {
+      var row = await sb.loadState(user.id);
+      /* Signed out, switched account, or a local edit arrived meanwhile. */
+      if (cloud.user !== user || localWritePending()) return;
+      var snapshot = row && row.state_json ? row.state_json : null;
+      if (!snapshot) return;
+
+      if (!sameState(snapshot, state)) {
+        adoptCloudState(snapshot);
+      }
+      if (cloud.blocked) {
+        cloud.blocked = false;
+        cloudRetryStep = 0;
+        clearCloudRetry();
+      }
+      setSyncStatus('Synced to cloud', 'synced');
+    } catch (err) {
+      /* Best effort — the retry ladder and the next focus try again. */
+    } finally {
+      cloud.refreshing = false;
+      if (cloud.refreshAgain) {
+        cloud.refreshAgain = false;
+        scheduleCloudRefresh(150);
+      }
+    }
+  }
+
+  /* Focus, visibility, pageshow and online all come through here. */
+  function syncCloudNow(delay) {
+    if (!cloud.user || !sb) return;
+    refreshWatchToken();
+    if (localWritePending()) {
+      if (!cloud.saveTimer) flushCloudSave();
+      return;
+    }
+    scheduleCloudRefresh(typeof delay === 'number' ? delay : 0);
+  }
+
+  function stopRealtimeWatch() {
+    if (cloud.watch && typeof cloud.watch.close === 'function') cloud.watch.close();
+    cloud.watch = null;
+    cloud.watchToken = '';
+  }
+
+  /* Live row changes, on top of the focus/visibility re-read below. If the
+     socket never connects the app still mirrors on the next focus. */
+  function startRealtimeWatch() {
+    stopRealtimeWatch();
+    if (!cloud.user || !sb || typeof sb.watchState !== 'function') return;
+    var user = cloud.user;
+    cloud.watch = sb.watchState(user.id, function () {
+      if (cloud.user !== user) return;
+      scheduleCloudRefresh(200);
+    });
+    var live = typeof sb.readSession === 'function' ? sb.readSession() : null;
+    cloud.watchToken = live && live.access_token ? live.access_token : '';
+  }
+
+  /* The socket carries the token it joined with, and a long-lived tab can
+     outlive it. When a read has refreshed the session, reconnect so live
+     changes keep flowing instead of waiting for the next focus. */
+  function refreshWatchToken() {
+    if (!cloud.watch || typeof cloud.watch.reconnect !== 'function') return;
+    var live = typeof sb.readSession === 'function' ? sb.readSession() : null;
+    var token = live && live.access_token ? live.access_token : '';
+    if (!token || token === cloud.watchToken) return;
+    cloud.watchToken = token;
+    cloud.watch.reconnect();
   }
 
   async function hydrateCloudState(user) {
@@ -2146,39 +2263,43 @@
     cloudRetryStep = 0;
     clearCloudRetry();
 
-    var owner = readStateOwner();
-    var mine = !!owner && owner === user.id;
-    var cloudState = row && row.state_json ? normalizeState(row.state_json) : null;
+    var mine = readStateOwner() === user.id;
+    var snapshot = row && row.state_json ? row.state_json : null;
 
-    if (cloudState) {
-      /* The account's copy leads. Local work joins it only when this device
-         already belongs to this same account — never from a device that was
-         last used by somebody else, and never from a seeded install. */
-      var joinLocal = mine && hadLocalState;
-      state = mergeStates(joinLocal ? state : null, cloudState);
-      if (state.view !== 'challenges' && state.view !== 'calendar' && state.view !== 'account') {
-        state.view = 'today';
-      }
-      cloud.dirty = joinLocal;
-      save();
-    } else {
-      /* No row for this account: it starts clean. Pre-account leftovers or a
-         previous account's tasks are stashed, not uploaded into it. */
-      if (!mine) {
-        stashLocalState();
-        state = freshAccountState();
-        view = state.view;
-        selectedKey = todayKey;
-      }
-      save();
-      cloud.dirty = true;
+    if (snapshot) {
+      /* The account's row is the whole truth. A device that belongs to
+         somebody else keeps its old copy aside instead of uploading it, and
+         no local task is ever added back into the account. */
+      if (!mine) stashLocalState();
+      cloud.pendingWrite = false;
+      cloud.dirty = false;
+      cloud.writeFails = 0;
+      writeStateOwner(user.id);
+      cloud.hydrating = false;
+      adoptCloudState(snapshot);
+      setSyncStatus('Synced to cloud', 'synced');
+      startRealtimeWatch();
+      return;
     }
 
+    /* No row yet: the account starts clean. Pre-account leftovers or a
+       previous account's tasks are stashed, never uploaded into it. */
+    if (!mine) {
+      stashLocalState();
+      cloud.applying = true;
+      state = freshAccountState();
+      view = state.view;
+      selectedKey = todayKey;
+      persistLocal();
+      cloud.applying = false;
+      renderAll();
+    }
     writeStateOwner(user.id);
     cloud.hydrating = false;
-    renderAll();
-    if (cloud.dirty) flushCloudSave();
-    else setSyncStatus('Synced to cloud', 'synced');
+    cloud.dirty = true;
+    cloud.pendingWrite = true;
+    startRealtimeWatch();
+    flushCloudSave();
   }
 
   async function onSignedIn(session) {
@@ -2198,6 +2319,9 @@
   async function handleSignOut() {
     if (cloud.saveTimer) window.clearTimeout(cloud.saveTimer);
     if (cloud.retryTimer) window.clearTimeout(cloud.retryTimer);
+    if (cloud.refreshTimer) window.clearTimeout(cloud.refreshTimer);
+    cloud.refreshTimer = 0;
+    stopRealtimeWatch();
     clearCloudRetry();
     cloudRetryStep = 0;
     cloud.saveTimer = 0;
@@ -2214,6 +2338,8 @@
     cloud.user = null;
     cloud.dirty = false;
     cloud.blocked = false;
+    cloud.pendingWrite = false;
+    cloud.writeFails = 0;
     updateAccountUI();
     showAuthGate('email');
     toast('Signed out');
@@ -5882,6 +6008,10 @@
 
   window.addEventListener('online', retryCloudNow);
 
+  /* Coming back to the app is a reason to mirror the account row: another
+     device may have changed it while this tab was in the background. */
+  window.addEventListener('focus', function () { syncCloudNow(200); });
+
   window.addEventListener('pagehide', function () {
     flushCloudSave({ keepalive: true });
   });
@@ -5889,10 +6019,12 @@
   /* iOS can restore a standalone page from the back/forward cache. Repaint
      from storage so the day's ticks are never lost on the way back. */
   window.addEventListener('pageshow', function (event) {
-    if (!event.persisted) return;
-    resetPull();
-    syncFromStorage();
-    renderAll();
+    if (event.persisted) {
+      resetPull();
+      syncFromStorage();
+      renderAll();
+    }
+    syncCloudNow(300);
   });
 
   /* ------------------------ pull to refresh + veil ------------------------ */

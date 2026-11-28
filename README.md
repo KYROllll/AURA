@@ -22,7 +22,7 @@ Open **http://localhost:8080**. The service worker and Home Screen install need 
 2. **Share → Add to Home Screen**.
 3. Launch it from the Home Screen — it runs standalone, respects the notch and home indicator, and works offline.
 
-The service worker uses cache `aura-v46` (SHELL_VERSION in `sw.js`) and calls `skipWaiting` + `clients.claim`, so an existing Home Screen install picks up the current palette, the new app icons and the in-app mark on the next launch.
+The service worker uses cache `aura-v47` (SHELL_VERSION in `sw.js`) and calls `skipWaiting` + `clients.claim`, so an existing Home Screen install picks up the current palette, the new app icons and the in-app mark on the next launch.
 
 **Shell updates can never mix versions.** Every script and stylesheet is requested with the shell version (`app.js?v=42`, `style.css?v=42`), and `sw.js` caches with exact matching, so a new `index.html` can never be paired with an older cached `app.js` — the failure that once left `#authGate` hidden on live installs. The worker precaches with `cache: 'reload'` (GitHub Pages sends `max-age=600`, so the HTTP cache is not trusted), `register()` uses `updateViaCache: 'none'`, and the app checks `registration.update()` on load and whenever it returns to the foreground, takes over a waiting worker immediately, and reloads once when a newer worker claims the page. Bump `SHELL_VERSION` (and the `?v=` queries) together with any shell change.
 
@@ -68,7 +68,7 @@ create table public.aura_user_state (
 );
 ```
 
-and enables row-level security with select / insert / update / delete policies for `auth.uid() = user_id`. Without those policies the anon key cannot read or write the row.
+and enables row-level security with select / insert / update / delete policies for `auth.uid() = user_id`. Without those policies the anon key cannot read or write the row. The file ends with the `supabase_realtime` publication line, so live sync keeps working if it is re-run: the whole script is safe to run again on an existing project.
 
 ### The email code
 
@@ -100,10 +100,12 @@ With custom SMTP the mail is sent by Resend from AURA's own domain, so nothing a
 
 ### State sync
 
-On sign-in the app reads the row for `auth.uid()`:
+While a user is signed in, their `aura_user_state` row **is** the account: an exact mirror, never a merge. On sign-in the app reads the row for `auth.uid()`:
 
-- **No row yet** — a brand-new account starts from AURA's own starting state. A local copy that belongs to nobody (pre-account leftovers) or to a **different** account is never uploaded into it; it is stashed under `aura.daily.v3.precloud` first. The one exception is a device this account already owns (`aura.state.owner` matches), whose local work is kept and uploaded.
-- **Row exists** — the cloud state is hydrated. Local work is merged in only when this device already belongs to the same account; cloud entries win on conflicts, and the merged copy is pushed back up. Signing in on someone else's device therefore shows the account's own data, not theirs.
+- **No row yet** — a brand-new account starts from AURA's own starting state. A local copy that belongs to nobody (pre-account leftovers) or to a **different** account is never uploaded into it; it is stashed under `aura.daily.v3.precloud` first.
+- **Row exists** — the snapshot replaces whatever this device held, in full. There is no union of tasks, days or challenges, so a task or habit deleted on one device stays deleted on the others instead of being resurrected by a stale local copy. Signing in on someone else's device shows the account's own data and nothing of theirs.
+
+A device with an edit that has not reached the row yet keeps that edit on screen until the write lands; reads wait for it rather than replacing it. Once it lands, the row is authoritative again. If the account keeps refusing the write, the mirror gives up after five attempts and the next read puts the device back on the account's copy.
 
 Every local save is still written to `localStorage` immediately. Cloud writes are debounced (1.2 s) and upserted with:
 
@@ -117,9 +119,13 @@ Saves are also flushed when the tab is hidden or the page is closed. If the netw
 
 A read that fails never overwrites the account row: nothing is written up until a read has landed, and the read is retried on a backoff (4 s, 8 s, 16 s … capped at 45 s) and again the moment the tab regains focus or the device comes back online. Sync is never switched off for the rest of the session, so the Account page cannot get stuck on a dead status until a reload.
 
+### Live across devices
+
+The app subscribes to **Realtime** `postgres_changes` on `aura_user_state`, filtered to `user_id=eq.<uid>` (`supabase-client.js` → `watchState`). A change on another device re-reads the row within a second and replaces the state on screen, no reload needed. The same re-read runs on `visibilitychange`, `focus`, `pageshow` and `online`, so the mirror still converges within seconds when the socket never connects, and the row is compared in canonical form (jsonb reorders keys) so an unchanged row repaints nothing. The `supabase_realtime` publication line at the end of [`supabase/aura_user_state.sql`](./supabase/aura_user_state.sql) is what makes this work; RLS still decides who may see a row.
+
 The footer shows **Saved on this device** when signed out and **Saved to your account** when signed in.
 
-The Auth session is kept in `localStorage` under `aura.supabase.session`, and `aura.state.owner` remembers which account the local copy belongs to. That owner check prevents one account's local data from being merged into a different account on a shared device.
+The Auth session is kept in `localStorage` under `aura.supabase.session`, and `aura.state.owner` remembers which account the local copy belongs to. That owner check keeps one account's local data from ever being shown as another account's on a shared device.
 
 ---
 
@@ -298,7 +304,7 @@ supabase-client.js         Tiny Supabase Auth + PostgREST client (publishable ke
 supabase/aura_user_state.sql  Table + RLS policies for the per-user cloud state
 supabase/email-templates/   Branded AURA code email: code only, no links, no provider branding
 manifest.json              PWA manifest (AURA, standalone, portrait)
-sw.js                      Offline cache — aura-v46, versioned shell assets
+sw.js                      Offline cache — aura-v47, versioned shell assets
 AURALOGO.png               Official logo tile (source for every app icon)
 AURALOGO-ONLY.png          Wordmark alone, alpha cut (source for the in-app mark)
 assets/aura-mark.png       Header/footer mark, trimmed and scaled from AURALOGO-ONLY

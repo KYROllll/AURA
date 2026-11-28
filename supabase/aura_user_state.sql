@@ -40,3 +40,17 @@ create policy "aura_user_state_delete_own"
   on public.aura_user_state
   for delete
   using (auth.uid() = user_id);
+
+-- Live sync: the browser subscribes to changes on its own row and re-reads it,
+-- so an edit on one device reaches the others within a second. RLS still
+-- decides what a subscriber may see, so this adds no access of its own.
+-- Safe to re-run: adding a table that is already published is a no-op here,
+-- and a project without the publication simply skips it.
+do $$
+begin
+  alter publication supabase_realtime add table public.aura_user_state;
+exception
+  when duplicate_object then null;
+  when undefined_object then null;
+  when insufficient_privilege then null;
+end $$;
