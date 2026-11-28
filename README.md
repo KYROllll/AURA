@@ -22,7 +22,7 @@ Open **http://localhost:8080**. The service worker and Home Screen install need 
 2. **Share → Add to Home Screen**.
 3. Launch it from the Home Screen — it runs standalone, respects the notch and home indicator, and works offline.
 
-The service worker uses cache `aura-v45` (SHELL_VERSION in `sw.js`) and calls `skipWaiting` + `clients.claim`, so an existing Home Screen install picks up the current palette, the new app icons and the in-app mark on the next launch.
+The service worker uses cache `aura-v46` (SHELL_VERSION in `sw.js`) and calls `skipWaiting` + `clients.claim`, so an existing Home Screen install picks up the current palette, the new app icons and the in-app mark on the next launch.
 
 **Shell updates can never mix versions.** Every script and stylesheet is requested with the shell version (`app.js?v=42`, `style.css?v=42`), and `sw.js` caches with exact matching, so a new `index.html` can never be paired with an older cached `app.js` — the failure that once left `#authGate` hidden on live installs. The worker precaches with `cache: 'reload'` (GitHub Pages sends `max-age=600`, so the HTTP cache is not trusted), `register()` uses `updateViaCache: 'none'`, and the app checks `registration.update()` on load and whenever it returns to the foreground, takes over a waiting worker immediately, and reloads once when a newer worker claims the page. Bump `SHELL_VERSION` (and the `?v=` queries) together with any shell change.
 
@@ -35,7 +35,7 @@ On mobile the app's background is a fixed layer pinned to the viewport, not a fi
 AURA opens in two steps:
 
 1. **Access code** — the existing server-verified gate. Nothing changes here.
-2. **AURA account** — after a valid code, the branded account screen appears. The user enters an email, AURA mails a **one-time code**, and only that code opens the workspace. There is no password and no account menu to choose from: one screen, one code. A verified session is restored on the next launch, and **Lock** only hides the app; it does not sign you out.
+2. **AURA account** — after a valid code, the branded account screen appears. The user enters an email, AURA mails a **one-time code**, and only that code opens the workspace. There is no password and no account menu to choose from: one screen, one code. A verified session is restored on the next launch, and **Lock** only hides the app; it does not sign you out. While that restore runs the card shows one spinner (`Checking your session…`, then `Loading from cloud`) instead of the email field, so the form never flashes over a session that is about to open and no stale local tasks are painted before the account's own state arrives. The access code is checked before any of this: a locked browser never reaches the email step.
 
 Nothing in the UI or the emails names the account service behind AURA — every string, error and subject line is AURA's own.
 
@@ -298,7 +298,7 @@ supabase-client.js         Tiny Supabase Auth + PostgREST client (publishable ke
 supabase/aura_user_state.sql  Table + RLS policies for the per-user cloud state
 supabase/email-templates/   Branded AURA code email: code only, no links, no provider branding
 manifest.json              PWA manifest (AURA, standalone, portrait)
-sw.js                      Offline cache — aura-v45, versioned shell assets
+sw.js                      Offline cache — aura-v46, versioned shell assets
 AURALOGO.png               Official logo tile (source for every app icon)
 AURALOGO-ONLY.png          Wordmark alone, alpha cut (source for the in-app mark)
 assets/aura-mark.png       Header/footer mark, trimmed and scaled from AURALOGO-ONLY

@@ -6177,8 +6177,10 @@ body.is-auth {
 }
 
 /* Nothing of the workspace is visible or focusable while AURA waits for the
-       emailed code, even if a stylesheet is still loading behind the gate. */
-body.is-auth .app {
+   access code or the emailed code, even if a stylesheet is still loading
+   behind the gate. */
+body.is-auth .app,
+body.is-locked .app {
   visibility: hidden;
 }
 

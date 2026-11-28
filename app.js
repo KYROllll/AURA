@@ -641,7 +641,12 @@
     return String(ACCESS_VERIFY_URL || '').trim();
   }
 
+  /* Set the moment a code is accepted, so a browser that refuses storage
+     still opens after a successful check instead of looping back to the gate. */
+  var unlockedThisLoad = false;
+
   function isUnlocked() {
+    if (unlockedThisLoad) return true;
     try {
       for (var i = 0; i < ACCESS_STORAGE_KEYS.length; i += 1) {
         if (localStorage.getItem(ACCESS_STORAGE_KEYS[i]) === '1') return true;
@@ -651,6 +656,7 @@
   }
 
   function setUnlocked(value) {
+    unlockedThisLoad = !!value;
     try {
       for (var i = 0; i < ACCESS_STORAGE_KEYS.length; i += 1) {
         if (value) localStorage.setItem(ACCESS_STORAGE_KEYS[i], '1');
@@ -757,12 +763,16 @@
     authStep = step === 'code' ? 'code' : 'email';
     var inCode = authStep === 'code';
 
-    if (els.authTitle) els.authTitle.textContent = inCode ? 'Enter your code' : 'Enter your email';
+    if (els.authTitle) {
+      els.authTitle.hidden = false;
+      els.authTitle.textContent = inCode ? 'Enter your code' : 'Enter your email';
+    }
     if (els.authNote) {
       els.authNote.textContent = inCode
         ? 'We emailed a sign-in code to ' + authAddress + '.'
         : 'Your plan, habits and streaks, synced across your devices.';
     }
+    if (els.authNote) els.authNote.hidden = false;
     if (els.authEmailField) els.authEmailField.hidden = inCode;
     if (els.authCode) els.authCode.hidden = !inCode;
     if (els.authLinks) els.authLinks.hidden = !inCode;
@@ -815,7 +825,14 @@
     setAuthError('');
   }
 
+  /* The email step can never appear before the access-code step: a locked
+     browser always gets the access gate first, even if something tries to
+     open the account gate early. */
   function showAuthGate(step) {
+    if (!isUnlocked()) {
+      showAccessGate();
+      return;
+    }
     if (els.authGate) {
       els.authGate.hidden = false;
       els.authGate.setAttribute('aria-hidden', 'false');
@@ -830,7 +847,12 @@
     setAuthBusy(false);
   }
 
-  function showAuthChecking() {
+  function showAuthChecking(label) {
+    if (!isUnlocked()) {
+      showAccessGate();
+      return;
+    }
+    var text = label || 'Checking your session…';
     if (els.authGate) {
       els.authGate.hidden = false;
       els.authGate.setAttribute('aria-hidden', 'false');
@@ -839,7 +861,16 @@
     if (els.authForm) els.authForm.hidden = true;
     if (els.authLinks) els.authLinks.hidden = true;
     if (els.authCode) els.authCode.hidden = true;
-    if (els.authLoading) els.authLoading.hidden = false;
+    if (els.authTitle) {
+      els.authTitle.hidden = true;
+      els.authTitle.textContent = '';
+    }
+    if (els.authNote) els.authNote.hidden = true;
+    if (els.authLoading) {
+      els.authLoading.hidden = false;
+      var loadingSpan = els.authLoading.lastElementChild;
+      if (loadingSpan) loadingSpan.textContent = text;
+    }
     if (els.authFoot) els.authFoot.hidden = true;
     setAuthError('');
     setAuthMessage('');
@@ -1005,7 +1036,7 @@
       return;
     }
 
-    showAuthChecking();
+    showAuthChecking('Checking your session…');
     var session = null;
     try {
       session = await sb.getSession();
@@ -1017,6 +1048,7 @@
       cloud.user = session.user;
       updateAccountUI();
       setSyncStatus('Syncing…', 'saving');
+      showAuthChecking('Loading from cloud');
       /* hydrateCloudState keeps its own retry/status handling, so a failed
          read never blocks the workspace or pretending the session is empty. */
       await hydrateCloudState(cloud.user);
@@ -2154,7 +2186,7 @@
     cloud.user = session.user;
     updateAccountUI();
     setSyncStatus('Syncing…', 'saving');
-    showAuthChecking();
+    showAuthChecking('Syncing your AURA…');
     try {
       await hydrateCloudState(cloud.user);
     } finally {
