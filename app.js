@@ -197,6 +197,9 @@
     /* Set while a fetched snapshot is being written into local storage, so
        adopting it never schedules an upload of itself. */
     applying: false,
+    /* Every local edit bumps this. A read that started before an edit must
+       not adopt its snapshot: the row it carries predates the tap. */
+    editSeq: 0,
     refreshing: false,
     refreshAgain: false,
     watch: null,
@@ -1367,6 +1370,8 @@
 
   function save() {
     persistLocal();
+    /* Stamp the edit before any read can be compared against it. */
+    cloud.editSeq += 1;
 
     /* Local storage stays the instant, offline fallback. The cloud copy is
        debounced so a burst of ticks becomes one upsert. */
@@ -1451,6 +1456,10 @@
 
   function scheduleCloudSave() {
     if (!cloud.user || !sb || cloud.blocked) return;
+    /* Claim the screen at the moment of the edit, not when the debounce
+       fires: a Realtime read arriving during the gap must see a pending
+       write and stand still instead of restoring the pre-tap row. */
+    cloud.pendingWrite = true;
     if (cloud.saveTimer) window.clearTimeout(cloud.saveTimer);
     setSyncStatus('Saving…', 'saving');
     cloud.saveTimer = window.setTimeout(function () {
@@ -1475,9 +1484,13 @@
     cloud.pendingWrite = true;
     cloud.savePromise = new Promise(function (resolve) { cloud.resolveSave = resolve; });
     var snapshot = JSON.parse(JSON.stringify(state));
+    var snapshotSeq = cloud.editSeq;
     try {
       await sb.saveState(cloud.user.id, snapshot, options);
-      cloud.pendingWrite = false;
+      /* A tick made while this write was in flight is not in the snapshot:
+         keep the row on hold until the follow-up write carries it. */
+      cloud.pendingWrite = cloud.editSeq !== snapshotSeq;
+      if (cloud.pendingWrite) cloud.dirty = true;
       cloud.writeFails = 0;
       setSyncStatus('Synced to cloud', 'synced');
     } catch (err) {
@@ -1653,10 +1666,14 @@
     }
 
     cloud.refreshing = true;
+    var readSeq = cloud.editSeq;
     try {
       var row = await sb.loadState(user.id);
-      /* Signed out, switched account, or a local edit arrived meanwhile. */
+      /* Signed out, switched account, or a local edit arrived meanwhile. A
+         read that began before a tap carries the pre-tap row, so it is
+         dropped rather than allowed to flip the tick back. */
       if (cloud.user !== user || localWritePending()) return;
+      if (cloud.editSeq !== readSeq) return;
       var snapshot = row && row.state_json ? row.state_json : null;
       if (!snapshot) return;
 
@@ -2049,12 +2066,34 @@
     return total;
   }
 
+  /* A row answers to exactly one list. The flag on the frozen item decides
+     it, so an id that somehow appears twice can never cross lists. */
+  function cardListFor(task) {
+    return task && task.recurring ? 'non-negotiables' : 'ideal-day';
+  }
+
+  /* Tapping a control inside a row is that row's business only: no pointer,
+     touch or click event may bubble into a neighbouring row or a parent
+     handler that acts on something else. */
+  function isolateRowControl(node) {
+    ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend']
+      .forEach(function (type) {
+        node.addEventListener(type, function (event) {
+          event.stopPropagation();
+        }, { passive: true });
+      });
+  }
+
   /* One tap, one change: a duplicated click for the same card is ignored, so
-     a tap can never tick and immediately untick the same item. */
+     a tap can never tick and immediately untick the same item, and a ghost
+     click landing on a sibling row inside the same gesture is ignored too. */
   var TOGGLE_GUARD_MS = 350;
+  /* A ghost click from the same gesture lands almost immediately; a real
+     second tap on another row takes far longer than this. */
+  var GHOST_GUARD_MS = 120;
   var lastToggle = { id: '', key: '', at: 0 };
 
-  function toggleTask(id, dayKey) {
+  function toggleTask(id, dayKey, list) {
     /* The day is the one the card was painted for, not whatever the view has
        moved to since, so a tick can never land on a neighbouring day. */
     var key = dayKey || selectedKey;
@@ -2073,25 +2112,38 @@
     if (!Array.isArray(record.items)) record.items = [];
     if (!Array.isArray(record.done)) record.done = [];
 
-    /* Only a task that belongs to this day's own record can be ticked. */
-    var onDay = record.items.some(function (item) { return item.id === id; });
-    if (!onDay) return;
+    /* Resolve the exact row this tap belongs to — same id AND same list.
+       Nothing else on the day may be ticked in its place. */
+    var target = null;
+    for (var i = 0; i < record.items.length; i += 1) {
+      var candidate = record.items[i];
+      if (candidate.id !== id) continue;
+      if (list && cardListFor(candidate) !== list) continue;
+      target = candidate;
+      break;
+    }
+    if (!target) return;
 
     var stamp = Date.now();
-    if (lastToggle.id === id && lastToggle.key === key &&
-        stamp - lastToggle.at < TOGGLE_GUARD_MS) return;
+    var duplicate = lastToggle.id === id && lastToggle.key === key &&
+      stamp - lastToggle.at < TOGGLE_GUARD_MS;
+    /* Any second tap inside the same gesture is a ghost, even if it lands on
+       another row: only the row that was actually pressed may change. */
+    var ghost = !!list && lastToggle.key === key &&
+      stamp - lastToggle.at < GHOST_GUARD_MS && lastToggle.id !== id;
+    if (duplicate || ghost) return;
     lastToggle = { id: id, key: key, at: stamp };
 
-    var list = record.done.slice();
-    var index = list.indexOf(id);
+    var listIds = record.done.slice();
+    var index = listIds.indexOf(target.id);
     var adding = index === -1;
 
-    if (adding) list.push(id);
-    else list.splice(index, 1);
+    if (adding) listIds.push(target.id);
+    else listIds.splice(index, 1);
 
-    record.done = list;
+    record.done = listIds;
     save();
-    renderAll(adding ? id : null);
+    renderAll(adding ? target.id : null);
 
     /* Silent on purpose: completing a task makes no sound. */
     if (adding) vibrate(8);
@@ -2478,7 +2530,11 @@
   }
 
   function buildCard(task, flash) {
-    var done = isDone(task.id, selectedKey);
+    /* The card's own day, id and list are captured now: the tick cannot
+       follow a later view change or act on a neighbouring row. */
+    var cardKey = selectedKey;
+    var listName = cardListFor(task);
+    var done = isDone(task.id, cardKey);
     var program = programOf(task);
     /* A frozen past day can name a program that has since been deleted. */
     var programTitle = program ? program.title : (task.programTitle || '');
@@ -2491,6 +2547,8 @@
     var li = document.createElement('li');
     li.className = 'task-card';
     li.dataset.id = task.id;
+    li.dataset.list = listName;
+    li.dataset.dayKey = cardKey;
     var focusId = 'task:' + task.id;
     li.dataset.focusId = focusId;
     if (superfocusOn()) {
@@ -2507,14 +2565,17 @@
     check.setAttribute('aria-checked', done ? 'true' : 'false');
     check.setAttribute('aria-label', (done ? 'Mark not done: ' : 'Complete: ') + task.title);
     check.innerHTML = CHECK_SVG;
-    /* The card's own day and id: the tick cannot follow a later view change or
-       bubble into a parent handler and act on a different item. */
-    var cardKey = selectedKey;
+    check.dataset.id = task.id;
+    check.dataset.list = listName;
+    check.dataset.dayKey = cardKey;
+    /* Bind the control strictly to this row's id, list and day, and keep
+       every pointer/touch/click event inside it. */
     check.addEventListener('click', function (event) {
       event.stopPropagation();
       event.preventDefault();
-      toggleTask(task.id, cardKey);
+      toggleTask(task.id, cardKey, listName);
     });
+    isolateRowControl(check);
 
     /* A program task keeps its structure: it is checked off here but never
        opened as a standalone ad-hoc task. */
@@ -2529,7 +2590,8 @@
       body.setAttribute('aria-label', superfocusOn()
         ? (isFocusTarget(focusId) ? 'Release from Superfocus: ' : 'Keep in Superfocus: ') + task.title
         : 'Edit ' + task.title);
-      body.addEventListener('click', function () {
+      body.addEventListener('click', function (event) {
+        event.stopPropagation();
         /* In Superfocus a tap chooses what stays sharp; editing comes back
            the moment focus is turned off. */
         if (superfocusOn()) {
@@ -2538,6 +2600,7 @@
         }
         openTaskSheet(task);
       });
+      isolateRowControl(body);
     }
 
     var top = document.createElement('span');
@@ -2592,12 +2655,12 @@
       del.innerHTML = X_SVG;
       del.addEventListener('click', function (event) {
         event.stopPropagation();
-        /* Delete from the day on screen, not silently from today. */
-        var cardKey = selectedKey;
+        /* Delete from the card's own day, not silently from today. */
         askDelete(task.recurring ? 'habit' : 'task', task.title, function () {
           removeTask(task.id, cardKey);
         });
       });
+      isolateRowControl(del);
       side.appendChild(del);
     }
 
