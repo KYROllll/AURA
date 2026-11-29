@@ -12,6 +12,7 @@
   var MAX_TITLE = 80;
   var MAX_WHY = 120;
   var MAX_ITEMS = 12;
+  var MAX_PLAN_TEXT = 4000;
   var MAX_STREAK = 3650;
   var MIN_DAYS = 2;
   var MAX_DAYS = 90;
@@ -22,380 +23,6 @@
     ['#ef7ac0', '#8b5cf6'],
     ['#22c55e', '#00e676']
   ];
-
-  /* Five coverage buckets: the builder judges a session by what it trains,
-     not by how many exercises were thrown at it. */
-  var MUSCLE_GROUPS = [
-    { key: 'chest', label: 'Chest' },
-    { key: 'shoulders', label: 'Shoulders' },
-    { key: 'triceps', label: 'Triceps' },
-    { key: 'core', label: 'Core / Back' },
-    { key: 'legs', label: 'Legs / Glutes' }
-  ];
-
-  function groupLabel(key) {
-    for (var i = 0; i < MUSCLE_GROUPS.length; i += 1) {
-      if (MUSCLE_GROUPS[i].key === key) return MUSCLE_GROUPS[i].label;
-    }
-    return '';
-  }
-
-  function isGroup(key) {
-    return !!groupLabel(key);
-  }
-
-  /* Equipment-free library. `sets`/`reps` are only defaults; a hold counts its
-     reps as seconds, so a 30-second plank reads 3 × 30s. `also` adds a second
-     muscle bucket to a compound movement. */
-  var EXERCISE_LIBRARY = [
-    { name: 'Push-Up', group: 'chest', sets: 3, reps: 12, motion: 'push',
-      cue: 'Hands under the shoulders. Lower until the elbows reach 90°, then press the floor away.' },
-    { name: 'Wide Push-Up', group: 'chest', sets: 3, reps: 12, motion: 'push',
-      cue: 'Hands wider than the shoulders, elbows out. Lower the chest, then squeeze back up.' },
-    { name: 'Diamond Push-Up', group: 'chest', also: ['triceps'], sets: 3, reps: 10, motion: 'push',
-      cue: 'Thumbs and index fingers touch. Keep the elbows close as the chest lowers.' },
-    { name: 'Decline Push-Up', group: 'chest', also: ['shoulders'], sets: 3, reps: 10, motion: 'push',
-      cue: 'Feet on a chair, hands below. Lower the chest toward the floor and press up.' },
-    { name: 'Archer Push-Up', group: 'chest', sets: 3, reps: 8, motion: 'push',
-      cue: 'One arm wide and straight, the other bent. Shift toward the bent arm, then press back.' },
-    { name: 'Pike Push-Up', group: 'shoulders', also: ['triceps'], sets: 3, reps: 8, motion: 'push',
-      cue: 'Hips high, hands and feet planted. Bend the elbows and lower the crown toward the floor.' },
-    { name: 'Shoulder Tap', group: 'shoulders', also: ['core'], sets: 3, reps: 16, motion: 'tap',
-      cue: 'Hold a plank. Tap one shoulder, then the other, without letting the hips rock.' },
-    { name: 'Wall Handstand Hold', group: 'shoulders', sets: 3, reps: 30, unit: 'sec', motion: 'raise',
-      cue: 'Walk the feet up the wall, hands under the shoulders. Press tall and breathe.' },
-    { name: 'Bench Dip', group: 'triceps', sets: 3, reps: 12, motion: 'push',
-      cue: 'Hands on a chair behind you, legs forward. Bend the elbows to lower, then press up.' },
-    { name: 'Close-Grip Push-Up', group: 'triceps', also: ['chest'], sets: 3, reps: 10, motion: 'push',
-      cue: 'Hands under the chest, elbows brushing the sides. Press up without flaring.' },
-    { name: 'Plank', group: 'core', sets: 3, reps: 45, unit: 'sec', motion: 'plank',
-      cue: 'Elbows under the shoulders, ribs down, glutes tight. Hold one straight line.' },
-    { name: 'Hollow Hold', group: 'core', sets: 3, reps: 30, unit: 'sec', motion: 'plank',
-      cue: 'Press the low back into the floor. Lift the shoulders and legs a little and hold.' },
-    { name: 'Superman Hold', group: 'core', sets: 3, reps: 30, unit: 'sec', motion: 'plank',
-      cue: 'Face down, arms forward. Lift the hands, chest and feet, then hold.' },
-    { name: 'Reverse Snow Angel', group: 'core', sets: 3, reps: 12, motion: 'sweep',
-      cue: 'Lie face down. Sweep straight arms from overhead to the hips and back.' },
-    { name: 'Dead Bug', group: 'core', sets: 3, reps: 10, motion: 'climber',
-      cue: 'On your back, arms and knees up. Lower the opposite arm and leg slowly, then switch.' },
-    { name: 'Bird Dog', group: 'core', sets: 3, reps: 10, motion: 'climber',
-      cue: 'On all fours. Reach one arm and the opposite leg long, hold, then switch sides.' },
-    { name: 'Mountain Climber', group: 'core', also: ['legs'], sets: 3, reps: 30, unit: 'sec', motion: 'climber',
-      cue: 'Plank position. Drive one knee toward the chest, then alternate without bouncing.' },
-    { name: 'Squat', group: 'legs', sets: 4, reps: 15, motion: 'squat',
-      cue: 'Feet shoulder-width, chest tall. Sit the hips back and down, then stand.' },
-    { name: 'Reverse Lunge', group: 'legs', sets: 3, reps: 10, motion: 'lunge',
-      cue: 'Step one foot back, drop the back knee toward the floor, then drive up.' },
-    { name: 'Glute Bridge', group: 'legs', sets: 3, reps: 15, motion: 'bridge',
-      cue: 'On your back, feet planted. Press the hips up until the body is one line.' },
-    { name: 'Bulgarian Split Squat', group: 'legs', sets: 3, reps: 10, motion: 'lunge',
-      cue: 'Back foot on a chair, front foot forward. Lower straight down, then rise.' },
-    { name: 'Calf Raise', group: 'legs', sets: 3, reps: 20, motion: 'calf',
-      cue: 'Stand tall, press up onto the toes, pause at the top, then lower slowly.' },
-    { name: 'Jump Squat', group: 'legs', sets: 3, reps: 12, motion: 'squat',
-      cue: 'Squat down, then jump. Land soft with bent knees and reset.' },
-    { name: 'Wall Sit', group: 'legs', sets: 3, reps: 45, unit: 'sec', motion: 'squat',
-      cue: 'Back on the wall, thighs parallel to the floor. Hold and breathe.' }
-  ];
-
-  /* Legacy/gym names never stored a bucket, so read one from the movement. */
-  function groupFromName(name) {
-    var text = String(name || '').toLowerCase();
-    if (/push-up|pushup|press|push press|fly|chest/.test(text)) {
-      if (/overhead|shoulder|pike|handstand/.test(text)) return 'shoulders';
-      if (/tricep|dip|diamond|close-grip/.test(text)) return 'triceps';
-      return 'chest';
-    }
-    if (/tricep|dip|skull/.test(text)) return 'triceps';
-    if (/shoulder|lateral raise|face pull/.test(text)) return 'shoulders';
-    if (/squat|lunge|leg|calf|glute|hip thrust|deadlift|step-up/.test(text)) return 'legs';
-    if (/plank|hollow|superman|dead bug|bird dog|climber|crunch|row|pull|curl|back|core|angel/.test(text)) return 'core';
-    return '';
-  }
-
-  function libraryEntry(name) {
-    var key = String(name || '').toLowerCase();
-    for (var i = 0; i < EXERCISE_LIBRARY.length; i += 1) {
-      if (EXERCISE_LIBRARY[i].name.toLowerCase() === key) return EXERCISE_LIBRARY[i];
-    }
-    return null;
-  }
-
-  /* Custom/legacy movements still get a demo: read the motion from the name. */
-  function exerciseMotion(exercise) {
-    var entry = libraryEntry(exercise.name);
-    if (entry && entry.motion) return entry.motion;
-    var text = String(exercise.name || '').toLowerCase();
-    if (/climber/.test(text)) return 'climber';
-    if (/bridge|hip thrust/.test(text)) return 'bridge';
-    if (/lunge|split squat|step-up/.test(text)) return 'lunge';
-    if (/calf/.test(text)) return 'calf';
-    if (/handstand|overhead|wall walk/.test(text)) return 'raise';
-    if (/squat|wall sit|chair/.test(text)) return 'squat';
-    if (/plank|hold|hollow|dead bug|bird dog/.test(text)) return 'plank';
-    if (/angel|superman|reach/.test(text)) return 'sweep';
-    if (/dip|push|press|fly/.test(text)) return 'push';
-    return 'push';
-  }
-
-  function exerciseCue(exercise) {
-    var entry = libraryEntry(exercise.name);
-    if (entry && entry.cue) return entry.cue;
-    return 'Move slowly through a full range. Brace the core and keep the joints stacked.';
-  }
-
-  /* -------------------------- muscle body map ---------------------------- */
-
-  /* One front-view silhouette; each muscle group is a separate shape so it can
-     light up without any label sprawl. */
-  var BODY_MUSCLES = [
-    { key: 'legs', shapes: [
-      '<path d="M51.5 126 L58.5 126 L57 160 L55.5 176 L52 176 L50.5 160 Z"/>',
-      '<path d="M61.5 126 L68.5 126 L69.5 160 L68 176 L64.5 176 L63 160 Z"/>'
-    ] },
-    { key: 'core', shapes: [
-      '<path d="M52.5 78 Q60 74.5 67.5 78 L66.5 112 Q60 117 53.5 112 Z"/>'
-    ] },
-    { key: 'chest', shapes: [
-      '<path d="M49.5 57 Q54 53.5 59 57 L59 68 Q54 71.5 49.5 67 Z"/>',
-      '<path d="M70.5 57 Q66 53.5 61 57 L61 68 Q66 71.5 70.5 67 Z"/>'
-    ] },
-    { key: 'shoulders', shapes: [
-      '<ellipse cx="43" cy="50.5" rx="8.2" ry="6.2" transform="rotate(-26 43 50.5)"/>',
-      '<ellipse cx="77" cy="50.5" rx="8.2" ry="6.2" transform="rotate(26 77 50.5)"/>'
-    ] },
-    { key: 'triceps', shapes: [
-      '<path d="M35.8 63.5 L40.2 66 L36.4 86 L31.6 82.2 Z"/>',
-      '<path d="M84.2 63.5 L79.8 66 L83.6 86 L88.4 82.2 Z"/>'
-    ] }
-  ];
-
-  function muscleDiagram(lit) {
-    var on = {};
-    (lit || []).forEach(function (key) { on[key] = true; });
-    var label = (lit && lit.length)
-      ? 'Muscle map: ' + lit.map(groupLabel).join(', ')
-      : 'Muscle map: nothing targeted yet';
-
-    var svg = '<svg class="bodymap" viewBox="0 0 120 224" role="img" aria-label="' +
-      label + '">';
-    svg += '<g class="body-base" aria-hidden="true">' +
-      '<circle class="body-head" cx="60" cy="23" r="11.5"/>' +
-      '<path class="body-head" d="M55 31 h10 l1 10 h-12 Z"/>' +
-      '<path class="body-fill" d="M45 43 C47 39 73 39 75 43 L78 70 C78 76 74 79 73 83 ' +
-      'L72 110 C72 120 66 124 60 124 C54 124 48 120 48 110 L47 83 C46 79 42 76 42 70 Z"/>' +
-      '<line class="body-seam" x1="60" y1="44" x2="60" y2="120"/>' +
-      '<path class="body-limb" d="M46 47 L36 73 L31 103"/>' +
-      '<path class="body-limb" d="M74 47 L84 73 L89 103"/>' +
-      '<path class="body-limb" d="M54.5 122 L52 158 L51.5 200"/>' +
-      '<path class="body-limb" d="M65.5 122 L68 158 L68.5 200"/>' +
-      '</g>';
-    svg += '<g class="body-muscles" aria-hidden="true">';
-    BODY_MUSCLES.forEach(function (group) {
-      var cls = 'muscle' + (on[group.key] ? ' is-on' : '');
-      group.shapes.forEach(function (shape) {
-        svg += shape.replace('<path ', '<path class="' + cls + '" ')
-          .replace('<ellipse ', '<ellipse class="' + cls + '" ');
-      });
-    });
-    svg += '</g></svg>';
-    return svg;
-  }
-
-  /* --------------------------- movement demos ---------------------------- */
-
-  /* A tiny stroke rig with a few joints. Poses come from MOTION_RIGS; SMIL
-     animates the joints, so the demo also runs offline inside the cached app. */
-  var MOTION_LABELS = {
-    push: 'Press', plank: 'Hold', climber: 'Drive', squat: 'Squat',
-    lunge: 'Lunge', bridge: 'Lift', sweep: 'Sweep', tap: 'Tap',
-    raise: 'Reach', calf: 'Rise'
-  };
-
-  var MOTION_RIGS = {
-    push: {
-      posture: 'floor',
-      joints: {
-        bob: [{ type: 'translate', values: '0 0;0 0;0 15;0 15;0 0', keyTimes: '0;0.14;0.42;0.62;1', dur: '2.8s' }],
-        arm: [{ type: 'rotate', values: '0;0;10;10;0', keyTimes: '0;0.14;0.42;0.62;1', dur: '2.8s' }],
-        fore: [{ type: 'rotate', values: '0;0;-74;-74;0', keyTimes: '0;0.14;0.42;0.62;1', dur: '2.8s' }]
-      }
-    },
-    plank: {
-      posture: 'floor',
-      joints: {
-        bob: [{ type: 'translate', values: '0 0;0 3;0 0', keyTimes: '0;0.5;1', dur: '4s' }],
-        fore: [{ type: 'rotate', values: '0;-2;0', keyTimes: '0;0.5;1', dur: '4s' }]
-      }
-    },
-    climber: {
-      posture: 'floor',
-      joints: {
-        legL: [{ type: 'rotate', values: '0;-34;0', keyTimes: '0;0.5;1', dur: '1.1s' }],
-        shinL: [{ type: 'rotate', values: '0;52;0', keyTimes: '0;0.5;1', dur: '1.1s' }],
-        legR: [{ type: 'rotate', values: '0;30;0', keyTimes: '0;0.5;1', dur: '1.1s', begin: '-0.55s' }],
-        shinR: [{ type: 'rotate', values: '0;-34;0', keyTimes: '0;0.5;1', dur: '1.1s', begin: '-0.55s' }],
-        bob: [{ type: 'translate', values: '0 0;0 -2;0 0', keyTimes: '0;0.5;1', dur: '1.1s' }]
-      }
-    },
-    tap: {
-      posture: 'floor',
-      joints: {
-        bob: [{ type: 'translate', values: '0 0;0 1;0 0', keyTimes: '0;0.5;1', dur: '2.4s' }],
-        fore: [{ type: 'rotate', values: '0;0;-58;0;0', keyTimes: '0;0.2;0.45;0.72;1', dur: '2.4s' }],
-        head: [{ type: 'rotate', values: '0;0;6;0;0', keyTimes: '0;0.2;0.45;0.72;1', dur: '2.4s' }]
-      }
-    },
-    sweep: {
-      posture: 'floor',
-      joints: {
-        bob: [{ type: 'translate', values: '0 0;0 2;0 0', keyTimes: '0;0.5;1', dur: '3.4s' }],
-        arm: [{ type: 'rotate', values: '0;-62;0', keyTimes: '0;0.5;1', dur: '3.4s' }],
-        fore: [{ type: 'rotate', values: '0;-14;0', keyTimes: '0;0.5;1', dur: '3.4s' }]
-      }
-    },
-    bridge: {
-      posture: 'floor',
-      joints: {
-        bob: [{ type: 'translate', values: '0 0;0 -22;0 0', keyTimes: '0;0.45;1', dur: '3s' }],
-        legL: [{ type: 'rotate', values: '0;44;0', keyTimes: '0;0.45;1', dur: '3s' }],
-        shinL: [{ type: 'rotate', values: '0;-46;0', keyTimes: '0;0.45;1', dur: '3s' }],
-        legR: [{ type: 'rotate', values: '0;48;0', keyTimes: '0;0.45;1', dur: '3s' }],
-        shinR: [{ type: 'rotate', values: '0;-50;0', keyTimes: '0;0.45;1', dur: '3s' }]
-      }
-    },
-    squat: {
-      posture: 'stand',
-      joints: {
-        bob: [{ type: 'translate', values: '0 0;0 16;0 16;0 0', keyTimes: '0;0.32;0.66;1', dur: '3s' }],
-        legL: [{ type: 'rotate', values: '0;30;30;0', keyTimes: '0;0.32;0.66;1', dur: '3s' }],
-        legR: [{ type: 'rotate', values: '0;28;28;0', keyTimes: '0;0.32;0.66;1', dur: '3s' }],
-        shinL: [{ type: 'rotate', values: '0;-60;-60;0', keyTimes: '0;0.32;0.66;1', dur: '3s' }],
-        shinR: [{ type: 'rotate', values: '0;-58;-58;0', keyTimes: '0;0.32;0.66;1', dur: '3s' }],
-        armL: [{ type: 'rotate', values: '0;-75;-75;0', keyTimes: '0;0.32;0.66;1', dur: '3s' }],
-        armR: [{ type: 'rotate', values: '0;-70;-70;0', keyTimes: '0;0.32;0.66;1', dur: '3s' }]
-      }
-    },
-    lunge: {
-      posture: 'stand',
-      joints: {
-        bob: [{ type: 'translate', values: '0 0;0 10;0 10;0 0', keyTimes: '0;0.32;0.62;1', dur: '3.4s' }],
-        legL: [{ type: 'rotate', values: '0;-38;-38;0', keyTimes: '0;0.32;0.62;1', dur: '3.4s' }],
-        shinL: [{ type: 'rotate', values: '0;38;38;0', keyTimes: '0;0.32;0.62;1', dur: '3.4s' }],
-        legR: [{ type: 'rotate', values: '0;26;26;0', keyTimes: '0;0.32;0.62;1', dur: '3.4s' }],
-        shinR: [{ type: 'rotate', values: '0;10;10;0', keyTimes: '0;0.32;0.62;1', dur: '3.4s' }],
-        armL: [{ type: 'rotate', values: '0;-30;-30;0', keyTimes: '0;0.32;0.62;1', dur: '3.4s' }],
-        armR: [{ type: 'rotate', values: '0;-24;-24;0', keyTimes: '0;0.32;0.62;1', dur: '3.4s' }]
-      }
-    },
-    raise: {
-      posture: 'stand',
-      joints: {
-        bob: [{ type: 'translate', values: '0 0;0 -3;0 0', keyTimes: '0;0.5;1', dur: '3.4s' }],
-        armL: [{ type: 'rotate', values: '0;165;165;0', keyTimes: '0;0.35;0.7;1', dur: '3.4s' }],
-        foreL: [{ type: 'rotate', values: '0;-6;-6;0', keyTimes: '0;0.35;0.7;1', dur: '3.4s' }],
-        armR: [{ type: 'rotate', values: '0;158;158;0', keyTimes: '0;0.35;0.7;1', dur: '3.4s' }]
-      }
-    },
-    calf: {
-      posture: 'stand',
-      joints: {
-        bob: [{ type: 'translate', values: '0 0;0 -6;0 0', keyTimes: '0;0.5;1', dur: '1.9s' }],
-        armL: [{ type: 'rotate', values: '0;6;0', keyTimes: '0;0.5;1', dur: '1.9s' }],
-        armR: [{ type: 'rotate', values: '0;5;0', keyTimes: '0;0.5;1', dur: '1.9s' }]
-      }
-    }
-  };
-
-  var activeJoints = null;
-
-  function animTag(anim) {
-    var count = anim.values.split(';').length;
-    var times = anim.keyTimes;
-    if (!times) {
-      times = [];
-      for (var i = 0; i < count; i += 1) {
-        times.push((i / (count - 1)).toFixed(3));
-      }
-      times = times.join(';');
-    }
-    var splines = [];
-    for (var j = 0; j < count - 1; j += 1) splines.push('0.45 0 0.55 1');
-    return '<animateTransform attributeName="transform" attributeType="XML" type="' +
-      anim.type + '" values="' + anim.values + '" keyTimes="' + times +
-      '" calcMode="spline" keySplines="' + splines.join(';') + '" dur="' +
-      (anim.dur || '2.8s') + '"' + (anim.begin ? ' begin="' + anim.begin + '"' : '') +
-      ' repeatCount="indefinite"/>';
-  }
-
-  function jointAnims(key) {
-    var list = activeJoints && activeJoints[key];
-    if (!list) return '';
-    return list.map(animTag).join('');
-  }
-
-  function joint(x, y, key, inner) {
-    var anims = jointAnims(key);
-    return '<g transform="translate(' + x + ' ' + y + ')">' +
-      (anims ? '<g>' + anims + inner + '</g>' : inner) + '</g>';
-  }
-
-  function seg(len) {
-    return '<line class="fig-limb" x1="0" y1="0" x2="0" y2="' + len + '"/>';
-  }
-
-  /* Side view for the standing movements: a squat, lunge or calf raise reads
-     instantly from the side, which a front silhouette cannot do. The trunk is
-     a true vertical and every joint stacks over the floor. */
-  function standFigure() {
-    return '<g class="fig-bob">' + jointAnims('bob') +
-      joint(104, 28, 'head', '<circle class="fig-head" r="12"/>' +
-        '<path class="fig-face" d="M-7 -3 l-8 3 8 3"/>') +
-      '<line class="fig-neck" x1="104" y1="40" x2="104" y2="50"/>' +
-      '<line class="fig-trunk" x1="104" y1="50" x2="104" y2="110"/>' +
-      joint(98, 108, 'legR', seg(36) + joint(0, 36, 'shinR',
-        seg(32) + '<line class="fig-foot" x1="-2" y1="0" x2="12" y2="0"/>')) +
-      joint(110, 108, 'legL', seg(36) + joint(0, 36, 'shinL',
-        seg(32) + '<line class="fig-foot" x1="-2" y1="0" x2="12" y2="0"/>')) +
-      joint(108, 58, 'armL', seg(24) + joint(0, 24, 'foreL',
-        seg(22) + '<circle class="fig-hand" cy="24" r="4"/>')) +
-      joint(100, 58, 'armR', '<line class="fig-limb is-back" x1="0" y1="0" x2="0" y2="24"/>' +
-        joint(0, 24, 'foreR', '<line class="fig-limb is-back" x1="0" y1="0" x2="0" y2="22"/>')) +
-      '</g>' +
-      '<line class="fig-floor" x1="46" y1="180" x2="160" y2="180"/>';
-  }
-
-  function floorFigure() {
-    return '<g class="fig-bob">' + jointAnims('bob') +
-      '<line class="fig-trunk" x1="54" y1="144" x2="128" y2="132"/>' +
-      joint(146, 122, 'head', '<circle class="fig-head" r="12"/>' +
-        '<path class="fig-face" d="M8 -3 l7 3 -7 3"/>') +
-      joint(56, 146, 'legR', '<line class="fig-limb is-back" x1="0" y1="0" x2="-30" y2="20"/>' +
-        joint(-30, 20, 'shinR', '<line class="fig-limb is-back" x1="0" y1="0" x2="-14" y2="18"/>')) +
-      joint(52, 143, 'legL', '<line class="fig-limb" x1="0" y1="0" x2="-30" y2="21"/>' +
-        joint(-30, 21, 'shinL', '<line class="fig-limb" x1="0" y1="0" x2="-14" y2="18"/>' +
-          '<line class="fig-foot" x1="-5" y1="0" x2="8" y2="0"/>')) +
-      joint(126, 133, 'arm', seg(20) + joint(0, 20, 'fore',
-        seg(20) + '<circle class="fig-hand" cy="22" r="4.2"/>')) +
-      '</g>' +
-      '<line class="fig-floor" x1="16" y1="182" x2="184" y2="182"/>';
-  }
-
-  function exerciseFigure(motionKey) {
-    var motion = MOTION_RIGS[motionKey] || MOTION_RIGS.push;
-    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    activeJoints = reduce ? null : motion.joints;
-    var floor = motion.posture === 'floor';
-    var inner = floor ? floorFigure() : standFigure();
-    /* Floor work faces left as well, so a push-up reads the same way as the
-       tab icon instead of mirroring it. */
-    if (floor) inner = '<g transform="translate(200 0) scale(-1 1)">' + inner + '</g>';
-    activeJoints = null;
-    return '<svg class="demo-figure" viewBox="' +
-      (floor ? '0 104 200 84' : '20 4 164 192') +
-      '" role="img" aria-label="' + (MOTION_LABELS[motionKey] || 'Movement') +
-      ' demonstration">' + inner + '</svg>';
-  }
 
   var CHECK_SVG =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" ' +
@@ -414,7 +41,6 @@
     '<path d="m13.6 6.4 4 4"/></svg>';
 
   var DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  var DAY_LABELS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   var els = {
     topMeta: document.getElementById('topMeta'),
@@ -514,23 +140,6 @@
     fieldStartDate: document.getElementById('fieldStartDate'),
     fieldEndDate: document.getElementById('fieldEndDate'),
     dateHint: document.getElementById('dateHint'),
-    studio: document.getElementById('studio'),
-    studioBody: document.getElementById('studioBody'),
-    studioFoot: document.getElementById('studioFoot'),
-    studioTitle: document.getElementById('studioTitle'),
-    studioKicker: document.getElementById('studioKicker'),
-    studioClose: document.getElementById('studioClose'),
-    demo: document.getElementById('demo'),
-    demoVeil: document.getElementById('demoVeil'),
-    demoPanel: document.getElementById('demoPanel'),
-    demoClose: document.getElementById('demoClose'),
-    demoKicker: document.getElementById('demoKicker'),
-    demoTitle: document.getElementById('demoTitle'),
-    demoStage: document.getElementById('demoStage'),
-    demoBody: document.getElementById('demoBody'),
-    demoTags: document.getElementById('demoTags'),
-    demoCue: document.getElementById('demoCue'),
-    demoDose: document.getElementById('demoDose'),
     toast: document.getElementById('toast'),
     accessGate: document.getElementById('accessGate'),
     accessForm: document.getElementById('accessForm'),
@@ -1143,7 +752,7 @@
           setUnlocked(true);
           if (els.accessCode) els.accessCode.value = '';
           afterUnlock();
-          if (typeof toast === 'function') toast('Unlocked');
+          toast('Unlocked');
         } else {
           setAccessError('Invalid or expired access code.');
         }
@@ -1248,14 +857,32 @@
     return strong && RTL_CHAR.test(strong[0]) ? 'rtl' : 'ltr';
   }
 
+  /* A short, stable fingerprint for titles that carry no letters or digits
+     (emoji-only names, for example), so every habit still owns a real key
+     instead of collapsing into the empty string. */
+  function streakKeyHash(text) {
+    var hash = 0;
+    for (var i = 0; i < text.length; i += 1) {
+      hash = (hash * 31 + text.charCodeAt(i)) | 0;
+    }
+    return (hash >>> 0).toString(36);
+  }
+
   /* A habit keeps a stable key across renames, so its streak follows the
-     routine itself instead of a raw record id. */
+     routine itself instead of a raw record id. The key keeps every script's
+     letters and digits (Hebrew, Arabic, Cyrillic, …), not just ASCII: a
+     Hebrew habit must never collapse to an empty key, or its run resets the
+     moment the record id changes. */
   function streakKeyFor(title) {
-    return String(title == null ? '' : title)
+    var text = String(title == null ? '' : title);
+    if (text.normalize) text = text.normalize('NFKC');
+    var key = text
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 60);
+      .replace(/[^\p{L}\p{N}]+/gu, '-')
+      .replace(/^-+|-+$/g, '');
+    /* Slice by code point, so a surrogate pair is never cut in half. */
+    key = Array.from(key).slice(0, 60).join('');
+    return key || 'h-' + streakKeyHash(text.trim());
   }
 
   function taskKey(task) {
@@ -1352,80 +979,6 @@
     ];
   }
 
-  function seedWorkouts() {
-    var now = Date.now();
-    function exercise(name) {
-      var entry = libraryEntry(name) || { group: 'chest', sets: 3, reps: 10 };
-      return {
-        id: uid(),
-        name: name,
-        sets: entry.sets,
-        reps: entry.reps,
-        group: entry.group,
-        unit: entry.unit === 'sec' ? 'sec' : 'reps'
-      };
-    }
-    return [
-      {
-        id: uid(),
-        title: 'Push Day',
-        why: 'Drive the chest, shoulders and triceps with clean pressing volume.',
-        focus: 'Chest · Shoulders · Triceps',
-        days: [1, 4],
-        weeks: 4,
-        startDate: keyOf(new Date()),
-        target: 40,
-        exercises: [
-          exercise('Push-Up'),
-          exercise('Wide Push-Up'),
-          exercise('Pike Push-Up'),
-          exercise('Diamond Push-Up'),
-          exercise('Bench Dip')
-        ],
-        log: {},
-        createdAt: now
-      },
-      {
-        id: uid(),
-        title: 'Core & Back',
-        why: 'Build the trunk and posture that hold every other session tall.',
-        focus: 'Core · Back',
-        days: [2, 5],
-        weeks: 4,
-        startDate: keyOf(new Date()),
-        target: 30,
-        exercises: [
-          exercise('Superman Hold'),
-          exercise('Reverse Snow Angel'),
-          exercise('Bird Dog'),
-          exercise('Plank'),
-          exercise('Hollow Hold')
-        ],
-        log: {},
-        createdAt: now
-      },
-      {
-        id: uid(),
-        title: 'Leg Day',
-        why: 'Strong legs carry every other session and every long day.',
-        focus: 'Legs · Glutes',
-        days: [3, 6],
-        weeks: 4,
-        startDate: keyOf(new Date()),
-        target: 40,
-        exercises: [
-          exercise('Squat'),
-          exercise('Reverse Lunge'),
-          exercise('Glute Bridge'),
-          exercise('Calf Raise'),
-          exercise('Wall Sit')
-        ],
-        log: {},
-        createdAt: now
-      }
-    ];
-  }
-
   function seedState() {
     return {
       v: 3,
@@ -1435,7 +988,9 @@
       restDays: {},
       challenges: seedChallenges(),
       programs: seedPrograms(),
-      workouts: seedWorkouts(),
+      /* Legacy workout records from older builds are kept as-is, but AURA no
+         longer has a workout surface; new accounts start with none. */
+      workouts: [],
       focus: {
         active: false,
         targets: []
@@ -1577,6 +1132,11 @@
       endDate: endDate,
       daily: daily,
       plan: plan,
+      /* The raw day plan is kept verbatim so reopening the sheet shows the
+         text that was typed, not a rebuilt "Day N" outline. */
+      planText: mode === 'build' && typeof raw.planText === 'string'
+        ? raw.planText.replace(/\r\n?/g, '\n').slice(0, MAX_PLAN_TEXT)
+        : '',
       startedAt: startedAt,
       log: log
     };
@@ -1600,104 +1160,6 @@
       duration: clampDays(raw.duration),
       items: items,
       startedAt: /^\d{4}-\d{2}-\d{2}$/.test(raw.startedAt) ? raw.startedAt : null
-    };
-  }
-
-  function normalizeExercise(raw) {
-    if (!raw || typeof raw !== 'object') return null;
-    var name = trimText(raw.name, MAX_TITLE);
-    if (!name) return null;
-    var sets = Math.round(Number(raw.sets));
-    var reps = Math.round(Number(raw.reps));
-    if (!isFinite(sets) || sets < 1) sets = 0;
-    if (!isFinite(reps) || reps < 1) reps = 0;
-    var entry = libraryEntry(name);
-    var group = isGroup(raw.group)
-      ? raw.group
-      : (entry ? entry.group : groupFromName(name));
-    var unit = raw.unit === 'sec' || (!raw.unit && entry && entry.unit === 'sec')
-      ? 'sec' : 'reps';
-    return {
-      id: typeof raw.id === 'string' && raw.id ? raw.id : uid(),
-      name: name,
-      sets: Math.min(20, sets),
-      reps: Math.min(100, reps),
-      group: group,
-      unit: unit
-    };
-  }
-
-  function normalizeWorkout(raw) {
-    if (!raw || typeof raw !== 'object') return null;
-    var title = trimText(raw.title, MAX_TITLE);
-    if (!title) return null;
-
-    var exercises = [];
-    var exerciseIds = {};
-    if (Array.isArray(raw.exercises)) {
-      for (var i = 0; i < raw.exercises.length && exercises.length < MAX_ITEMS; i += 1) {
-        var exercise = normalizeExercise(raw.exercises[i]);
-        if (!exercise) continue;
-        if (exerciseIds[exercise.id]) exercise.id = uid();
-        exerciseIds[exercise.id] = true;
-        exercises.push(exercise);
-      }
-    }
-
-    var days = [];
-    if (Array.isArray(raw.days)) {
-      raw.days.forEach(function (day) {
-        var n = parseInt(day, 10);
-        if (n >= 0 && n <= 6 && days.indexOf(n) === -1) days.push(n);
-      });
-    }
-
-    var log = {};
-    if (raw.log && typeof raw.log === 'object') {
-      Object.keys(raw.log).forEach(function (key) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
-        var entry = raw.log[key];
-        if (!entry || typeof entry !== 'object') return;
-        var done = [];
-        if (Array.isArray(entry.done)) {
-          entry.done.forEach(function (id) {
-            if (typeof id === 'string' && exerciseIds[id] && done.indexOf(id) === -1) done.push(id);
-          });
-        }
-        if (!entry.started && !done.length) return;
-        log[key] = {
-          started: true,
-          done: done,
-          finished: !!entry.finished
-        };
-      });
-    }
-
-    var target = Math.round(Number(raw.target));
-    if (!isFinite(target) || target < 10) target = 35;
-    target = Math.min(120, target);
-
-    /* A program runs for a whole number of weeks from its start date. Older
-       templates had no window, so they begin today and stay scheduled. */
-    var weeks = Math.round(Number(raw.weeks));
-    if (!isFinite(weeks) || weeks < 1) weeks = 4;
-    weeks = Math.min(12, weeks);
-    var startDate = validDateKey(raw.startDate) || keyOf(new Date());
-
-    return {
-      id: typeof raw.id === 'string' && raw.id ? raw.id : uid(),
-      title: title,
-      why: trimText(raw.why, MAX_WHY),
-      focus: trimText(raw.focus, 60),
-      days: days,
-      weeks: weeks,
-      startDate: startDate,
-      exercises: exercises,
-      target: target,
-      log: log,
-      /* Days before this template existed were never training days, so they
-         must never be counted as missed sessions. */
-      createdAt: Number(raw.createdAt) || Date.now()
     };
   }
 
@@ -1734,15 +1196,9 @@
       programs = seedPrograms();
     }
 
-    var workouts = [];
-    if (Array.isArray(raw.workouts)) {
-      raw.workouts.forEach(function (item) {
-        var wk = normalizeWorkout(item);
-        if (wk) workouts.push(wk);
-      });
-    } else {
-      workouts = seedWorkouts();
-    }
+    /* Workouts were retired with the studio. Their records stay untouched in
+       storage so an older build (or a later restore) still has them. */
+    var workouts = Array.isArray(raw.workouts) ? raw.workouts : [];
 
     /* A link to a program that no longer exists would lock an orphaned task,
        so drop the link (the task itself stays) instead of carrying it on. */
@@ -2397,11 +1853,15 @@
     var sameTasks = JSON.stringify(stored.tasks) === JSON.stringify(state.tasks);
     var sameRest = JSON.stringify(stored.restDays) === JSON.stringify(state.restDays);
     var sameFocus = JSON.stringify(stored.focus) === JSON.stringify(state.focus);
-    if (sameDays && sameTasks && sameRest && sameFocus) return;
+    var sameChallenges = JSON.stringify(stored.challenges) === JSON.stringify(state.challenges);
+    var samePrograms = JSON.stringify(stored.programs) === JSON.stringify(state.programs);
+    if (sameDays && sameTasks && sameRest && sameFocus && sameChallenges && samePrograms) return;
     state.tasks = stored.tasks;
     state.days = stored.days;
     state.restDays = stored.restDays;
     state.focus = stored.focus;
+    state.challenges = stored.challenges;
+    state.programs = stored.programs;
     renderAll();
   }
 
@@ -2502,24 +1962,48 @@
     return n;
   }
 
-  function allDone(key) {
-    var tasks = scoreTasksOn(key);
-    if (!tasks.length) return false;
-    return doneCount(key) === tasks.length;
+  /* Every key a habit answers to: the stable stored key (which survives a
+     rename) and the slug of the title it carries now, so a day frozen before
+     keys were stored still links to the routine. A Hebrew habit keeps its
+     letters instead of collapsing to an empty key. */
+  function habitKeys(task) {
+    var keys = {};
+    if (task.key) keys[task.key] = true;
+    var slug = streakKeyFor(task.title);
+    if (slug) keys[slug] = true;
+    return keys;
   }
 
-  /* A tick counts for a habit when either its record id or its stable key
-     matches, so a task that was removed and re-added under the same name
-     keeps the run it had. */
+  /* A tick counts for a habit when the day's own record carries it, or — for
+     a recurring habit — when a same-kind item with the habit's stable key was
+     ticked. The key is what makes consecutive days work: a habit that was
+     removed and re-added (a new record id, the same routine) keeps its run
+     instead of dropping back to 0. The match stays strict on identity: only
+     recurring habits borrow across ids (a one-off Ideal Day card never does),
+     and an exact record that is present but unticked always wins — a sibling
+     can never hand its tick to a habit that was not completed. */
   function taskDoneOn(task, key) {
-    if (isDone(task.id, key)) return true;
-    var stable = taskKey(task);
-    if (!stable) return false;
+    if (!task) return false;
     var record = state.days[key];
     if (!record) return false;
     var done = Array.isArray(record.done) ? record.done : [];
-    return (record.items || []).some(function (item) {
-      return done.indexOf(item.id) !== -1 && taskKey(item) === stable;
+    var items = Array.isArray(record.items) ? record.items : [];
+
+    /* The exact same record on that day owns the answer. */
+    var sameId = items.filter(function (item) { return item.id === task.id; })[0];
+    if (sameId) return done.indexOf(sameId.id) !== -1;
+
+    if (!task.recurring) return false;
+    var keys = habitKeys(task);
+    return items.some(function (item) {
+      if (!item.recurring) return false;
+      if ((item.programId || '') !== (task.programId || '')) return false;
+      var itemKeys = habitKeys(item);
+      var match = false;
+      Object.keys(itemKeys).forEach(function (candidate) {
+        if (keys[candidate]) match = true;
+      });
+      return match && done.indexOf(item.id) !== -1;
     });
   }
 
@@ -2534,25 +2018,22 @@
         cursor = shiftKey(cursor, -1);
         continue;
       }
-      if (taskDoneOn(task, cursor)) {
-        n += 1;
-        cursor = shiftKey(cursor, -1);
-        continue;
-      }
-      /* An unfinished today can still be saved by yesterday's run. */
-      if (cursor === key) {
-        cursor = shiftKey(cursor, -1);
-        continue;
-      }
-      break;
+      /* The run ends on the first day the habit was not done: an unticked
+         today is not a streak, and it must not be dressed up as one. */
+      if (!taskDoneOn(task, cursor)) break;
+      n += 1;
+      cursor = shiftKey(cursor, -1);
     }
     return n;
   }
 
-  /* The badge starts on the second consecutive day: the first tick is just
-     showing up, the run is only real once it repeats. */
-  function streakBadge(streak) {
-    return streak >= 2 ? streak - 1 : 0;
+  /* A badge belongs to the instance ticked on the day on screen, so an
+     unticked card never wears one. The run only reads as a streak from its
+     second consecutive day, and the number is the real count of days. */
+  function streakBadge(task, key) {
+    if (!taskDoneOn(task, key)) return 0;
+    var run = streakFor(task, key);
+    return run >= 2 ? run : 0;
   }
 
   // Smallest completed count whose rounded percentage clears the win bar.
@@ -2738,14 +2219,6 @@
         els.weekStrip.classList.remove('wk-from-next', 'wk-from-prev');
       });
     }
-  }
-
-  /* Workouts keep their own scheduled window; the studio uses it to preload
-     today's session. They are no longer part of the Today score. */
-  function workoutScheduledOn(w, key) {
-    if (w.days.indexOf(fromKey(key).getDay()) === -1) return false;
-    if (!w.startDate) return true;
-    return key >= w.startDate && key <= shiftKey(w.startDate, w.weeks * 7 - 1);
   }
 
   /* Challenges run by their own dates, and every daily action is part of the
@@ -3072,10 +2545,12 @@
     var side = document.createElement('div');
     side.className = 'task-side';
 
-    var streak = streakBadge(streakFor(task, selectedKey));
+    /* Only the ticked instance on this day owns a badge, so no run can leak
+       onto an unrelated or unfinished card beside it. */
+    var streak = streakBadge(task, selectedKey);
     if (streak > 0) {
       var badge = makeEl('span', 'streak' + (streak >= 3 ? ' is-hot' : ''), '🔥 ' + streak);
-      badge.setAttribute('title', (streak + 1) + ' consecutive days');
+      badge.setAttribute('title', streak + ' consecutive days');
       side.appendChild(badge);
     }
 
@@ -3652,1199 +3127,6 @@
     }
   }
 
-  /* ------------------------------- workouts ------------------------------ */
-
-  function workoutById(id) {
-    for (var i = 0; i < state.workouts.length; i++) {
-      if (state.workouts[i].id === id) return state.workouts[i];
-    }
-    return null;
-  }
-
-  function workoutEntry(w, key) {
-    return w.log && w.log[key] ? w.log[key] : null;
-  }
-
-  function workoutDoneIds(w, key) {
-    var entry = workoutEntry(w, key);
-    return entry && Array.isArray(entry.done) ? entry.done : [];
-  }
-
-  function workoutComplete(w, key) {
-    var entry = workoutEntry(w, key);
-    if (!entry) return false;
-    if (entry.finished) return true;
-    return w.exercises.length > 0 && entry.done.length >= w.exercises.length;
-  }
-
-  function workoutPartial(w, key) {
-    var entry = workoutEntry(w, key);
-    return !!entry && !workoutComplete(w, key);
-  }
-
-  function workoutDose(exercise) {
-    var unit = exercise.unit === 'sec' ? 's' : '';
-    if (exercise.sets && exercise.reps) return exercise.sets + ' × ' + exercise.reps + unit;
-    if (exercise.reps) return exercise.reps + (exercise.unit === 'sec' ? 's' : ' reps');
-    if (exercise.sets) return exercise.sets + ' sets';
-    return '';
-  }
-
-  function toggleWorkoutExercise(w, exerciseId) {
-    var belongs = w.exercises.some(function (exercise) { return exercise.id === exerciseId; });
-    if (!belongs) return;
-
-    if (!w.log) w.log = {};
-    var entry = w.log[todayKey];
-    if (!entry) entry = w.log[todayKey] = { started: true, done: [], finished: false };
-    entry.started = true;
-
-    var list = (Array.isArray(entry.done) ? entry.done : []).slice();
-    var index = list.indexOf(exerciseId);
-    var adding = index === -1;
-    if (adding) list.push(exerciseId);
-    else list.splice(index, 1);
-
-    entry.done = list;
-    entry.finished = false;
-
-    var completeNow = w.exercises.length > 0 && list.length >= w.exercises.length;
-    if (completeNow) entry.finished = true;
-
-    save();
-    renderAll();
-
-    if (adding) vibrate(8);
-    if (completeNow) {
-      toast('✓ Workout complete · ' + w.title);
-      /* Every exercise ticked: close the session and clear the builder so the
-         next workout starts from a clean plan. */
-      if (builder.sessionId === w.id) finishSession(w, true);
-    } else if (builder.sessionId === w.id) {
-      renderStudio();
-    }
-  }
-
-  function finishWorkout(w) {
-    var entry = workoutEntry(w, todayKey);
-    if (!entry) return;
-    entry.finished = true;
-    save();
-    finishSession(w);
-  }
-
-  function removeWorkout(w) {
-    state.workouts = state.workouts.filter(function (item) { return item.id !== w.id; });
-    save();
-    renderAll();
-    toast('✓ Workout deleted');
-  }
-
-  /* ---------------------------- workout studio --------------------------- */
-
-  /* The builder is a draft until it is saved: exercises, target time and the
-     live coverage/quality scores all live here, not in the stored state. */
-  var builder = {
-    editId: null,
-    sessionId: null,
-    title: '',
-    why: '',
-    days: [],
-    weeks: 4,
-    startDate: keyOf(new Date()),
-    target: 35,
-    exercises: [],
-    filter: 'all',
-    customGroup: 'chest',
-    error: ''
-  };
-
-  function resetBuilder() {
-    builder = {
-      editId: null,
-      sessionId: null,
-      title: '',
-      why: '',
-      days: [],
-      weeks: 4,
-      startDate: keyOf(new Date()),
-      target: 35,
-      exercises: [],
-      filter: 'all',
-      customGroup: 'chest',
-      error: ''
-    };
-  }
-
-  function exerciseGroups(exercise) {
-    var out = [];
-    if (isGroup(exercise.group)) out.push(exercise.group);
-    var entry = libraryEntry(exercise.name);
-    if (entry) {
-      if (out.indexOf(entry.group) === -1) out.push(entry.group);
-      (entry.also || []).forEach(function (key) {
-        if (isGroup(key) && out.indexOf(key) === -1) out.push(key);
-      });
-    }
-    return out;
-  }
-
-  /* Rough clock model: a rep ≈ 3s of work, a hold is its own seconds, every
-     set gets 40s of rest, plus a warm-up and a transition per movement. */
-  function exerciseMinutes(exercise) {
-    var sets = exercise.sets || 0;
-    if (!sets) return 0;
-    var work = exercise.unit === 'sec' ? (exercise.reps || 30) : (exercise.reps || 10) * 3;
-    return (sets * (work + 40)) / 60;
-  }
-
-  function planMinutes(exercises) {
-    if (!exercises.length) return 0;
-    var minutes = 2;
-    exercises.forEach(function (exercise) { minutes += exerciseMinutes(exercise); });
-    return Math.max(1, Math.round(minutes + exercises.length * 0.75));
-  }
-
-  function planCoverage(exercises) {
-    var sets = {};
-    var counts = {};
-    MUSCLE_GROUPS.forEach(function (group) {
-      sets[group.key] = 0;
-      counts[group.key] = 0;
-    });
-    exercises.forEach(function (exercise) {
-      exerciseGroups(exercise).forEach(function (key) {
-        sets[key] += exercise.sets || 0;
-        counts[key] += 1;
-      });
-    });
-    var covered = MUSCLE_GROUPS.filter(function (group) {
-      return counts[group.key] > 0;
-    }).map(function (group) { return group.key; });
-    return { sets: sets, counts: counts, covered: covered };
-  }
-
-  function planQuality(exercises, target) {
-    var minutes = planMinutes(exercises);
-    var coverage = planCoverage(exercises);
-    var totalSets = exercises.reduce(function (sum, exercise) {
-      return sum + (exercise.sets || 0);
-    }, 0);
-
-    var coverageScore = coverage.covered.length / MUSCLE_GROUPS.length;
-    var groupedSets = MUSCLE_GROUPS.reduce(function (sum, group) {
-      return sum + coverage.sets[group.key];
-    }, 0);
-    var maxShare = 0;
-    MUSCLE_GROUPS.forEach(function (group) {
-      if (!groupedSets) return;
-      maxShare = Math.max(maxShare, coverage.sets[group.key] / groupedSets);
-    });
-    /* A single muscle swallowing most of the volume is not a balanced plan. */
-    var balanceScore = totalSets ? Math.max(0, 1 - Math.max(0, maxShare - 0.45) / 0.55) : 0;
-    var goal = Math.max(10, target || 35);
-    var fitScore = minutes ? Math.max(0, 1 - Math.abs(minutes - goal) / goal) : 0;
-    if (minutes >= goal * 0.85 && minutes <= goal * 1.15) fitScore = 1;
-    var varietyScore = Math.min(1, exercises.length / 6);
-
-    var score = exercises.length
-      ? Math.round(100 * (
-        coverageScore * 0.45 + balanceScore * 0.2 + fitScore * 0.2 + varietyScore * 0.15
-      ))
-      : 0;
-
-    var grade;
-    var tone;
-    if (!exercises.length) { grade = 'Empty'; tone = 'none'; }
-    else if (score < 45) { grade = 'Thin'; tone = 'low'; }
-    else if (score < 65) { grade = 'Building'; tone = 'mid'; }
-    else if (score < 80) { grade = 'Solid'; tone = 'good'; }
-    else if (score < 90) { grade = 'Balanced'; tone = 'great'; }
-    else { grade = 'Complete'; tone = 'peak'; }
-
-    var missing = MUSCLE_GROUPS.filter(function (group) {
-      return coverage.counts[group.key] === 0;
-    });
-    var tip;
-    if (!exercises.length) {
-      tip = 'Add movements from the library to score this session.';
-    } else if (missing.length && coverageScore < 0.8) {
-      tip = 'Add ' + groupLabel(missing[0].key).toLowerCase() + ' work to round it out.';
-    } else if (minutes < goal * 0.85) {
-      tip = '≈' + Math.max(1, goal - minutes) + ' min short — add a set or one more movement.';
-    } else if (minutes > goal * 1.15) {
-      tip = 'Over target — trim a set to land near ' + goal + ' min.';
-    } else {
-      tip = missing.length
-        ? 'Close — ' + groupLabel(missing[0].key).toLowerCase() + ' is still light.'
-        : 'Well rounded and on time. Ready to train.';
-    }
-
-    return {
-      score: score,
-      grade: grade,
-      tone: tone,
-      tip: tip,
-      minutes: minutes,
-      coverage: coverage,
-      fullBody: coverage.covered.length >= 4 && exercises.length >= 3
-    };
-  }
-
-  function openBuilder(workout) {
-    builder.filter = 'all';
-    builder.customGroup = 'chest';
-    builder.error = '';
-    builder.sessionId = null;
-
-    if (!workout) {
-      /* From the hub, start from today's scheduled session if there is one. */
-      workout = state.workouts.filter(function (w) {
-        return workoutScheduledOn(w, todayKey) && !workoutComplete(w, todayKey);
-      })[0] || null;
-    }
-
-    if (workout) {
-      builder.editId = workout.id;
-      builder.title = workout.title;
-      builder.why = workout.why || '';
-      builder.days = workout.days.slice();
-      builder.weeks = workout.weeks || 4;
-      builder.startDate = workout.startDate || keyOf(new Date());
-      builder.target = workout.target || 35;
-      builder.exercises = workout.exercises.map(function (exercise) {
-        return {
-          id: exercise.id,
-          name: exercise.name,
-          sets: exercise.sets,
-          reps: exercise.reps,
-          group: exercise.group || groupFromName(exercise.name),
-          unit: exercise.unit === 'sec' ? 'sec' : 'reps'
-        };
-      });
-    } else {
-      builder.editId = null;
-      builder.title = '';
-      builder.why = '';
-      builder.days = [fromKey(todayKey).getDay()];
-      builder.weeks = 4;
-      builder.startDate = todayKey;
-      builder.target = 35;
-      builder.exercises = [];
-    }
-
-    showStudio();
-    renderStudio();
-    els.studioBody.scrollTop = 0;
-  }
-
-  function openSession(w) {
-    if (!w.log) w.log = {};
-    var entry = w.log[todayKey];
-    if (!entry) w.log[todayKey] = { started: true, done: [], finished: false };
-    else entry.started = true;
-    save();
-    renderAll();
-
-    builder.sessionId = w.id;
-    builder.editId = null;
-    showStudio();
-    renderStudio();
-    els.studioBody.scrollTop = 0;
-  }
-
-  function showStudio() {
-    els.studio.hidden = false;
-    document.body.classList.add('studio-open');
-  }
-
-  function closeStudio() {
-    els.studio.hidden = true;
-    document.body.classList.remove('studio-open');
-  }
-
-  function finishSession(w, quiet) {
-    var entry = workoutEntry(w, todayKey);
-    if (entry) {
-      entry.finished = true;
-      save();
-    }
-    closeStudio();
-    resetBuilder();
-    renderAll();
-    if (!quiet) {
-      toast('✓ Session logged · ' + w.title + ' · ' + planMinutes(w.exercises) + ' min');
-    }
-  }
-
-  function commitBuilderWorkout() {
-    var title = trimText(builder.title, MAX_TITLE) || 'Custom Session';
-    var coverage = planCoverage(builder.exercises);
-    var focus = coverage.covered.length === MUSCLE_GROUPS.length
-      ? 'Full body'
-      : (coverage.covered.length
-        ? coverage.covered.map(groupLabel).join(' · ')
-        : 'Full body');
-
-    var exercises = builder.exercises.map(function (exercise) {
-      return {
-        id: exercise.id,
-        name: exercise.name,
-        sets: exercise.sets,
-        reps: exercise.reps,
-        group: exercise.group,
-        unit: exercise.unit
-      };
-    });
-
-    var existing = builder.editId ? workoutById(builder.editId) : null;
-    if (existing) {
-      existing.title = title;
-      existing.why = trimText(builder.why, MAX_WHY);
-      existing.focus = focus;
-      existing.days = builder.days.slice().sort(function (a, b) { return a - b; });
-      existing.weeks = builder.weeks;
-      existing.startDate = builder.startDate;
-      existing.target = builder.target;
-      existing.exercises = exercises;
-
-      var valid = {};
-      exercises.forEach(function (exercise) { valid[exercise.id] = true; });
-      Object.keys(existing.log).forEach(function (key) {
-        var entry = existing.log[key];
-        entry.done = (entry.done || []).filter(function (id) { return valid[id]; });
-        if (!entry.started && !entry.done.length) delete existing.log[key];
-      });
-    } else {
-      existing = {
-        id: uid(),
-        title: title,
-        why: trimText(builder.why, MAX_WHY),
-        focus: focus,
-        days: builder.days.slice().sort(function (a, b) { return a - b; }),
-        weeks: builder.weeks,
-        startDate: builder.startDate,
-        target: builder.target,
-        exercises: exercises,
-        log: {},
-        createdAt: Date.now()
-      };
-      state.workouts.unshift(existing);
-      builder.editId = existing.id;
-    }
-
-    save();
-    return existing;
-  }
-
-  function addLibraryExercise(name) {
-    var entry = libraryEntry(name);
-    if (!entry) return;
-    var exercise = normalizeExercise({
-      name: entry.name,
-      sets: entry.sets,
-      reps: entry.reps,
-      group: entry.group,
-      unit: entry.unit
-    });
-    if (!exercise) return;
-    if (builder.exercises.length >= MAX_ITEMS) {
-      builder.error = 'A session holds up to ' + MAX_ITEMS + ' exercises.';
-      return;
-    }
-    builder.exercises.push(exercise);
-    builder.error = '';
-    vibrate(6);
-  }
-
-  function addCustomExercise() {
-    var nameEl = document.getElementById('studioCustomName');
-    var groupEl = document.getElementById('studioCustomGroup');
-    var setsEl = document.getElementById('studioCustomSets');
-    var repsEl = document.getElementById('studioCustomReps');
-    var name = trimText(nameEl ? nameEl.value : '', MAX_TITLE);
-    if (!name) {
-      builder.error = 'Name the custom exercise first.';
-      renderStudio();
-      return;
-    }
-
-    if (builder.exercises.length >= MAX_ITEMS) {
-      builder.error = 'A session holds up to ' + MAX_ITEMS + ' exercises.';
-      renderStudio();
-      return;
-    }
-
-    var entry = libraryEntry(name);
-    builder.exercises.push({
-      id: uid(),
-      name: name,
-      sets: clampInt(setsEl ? setsEl.value : 3, 1, 20, 3),
-      reps: clampInt(repsEl ? repsEl.value : 12, 1, 100, entry ? entry.reps : 12),
-      group: groupEl && isGroup(groupEl.value)
-        ? groupEl.value
-        : (entry ? entry.group : groupFromName(name)),
-      unit: entry && entry.unit === 'sec' ? 'sec' : 'reps'
-    });
-    builder.error = '';
-    vibrate(8);
-    renderStudio();
-  }
-
-  function studioCard(title, note) {
-    var card = makeEl('section', 'studio-card');
-    var head = makeEl('div', 'studio-card-head');
-    head.appendChild(makeEl('h3', null, title));
-    if (note) head.appendChild(makeEl('span', 'studio-card-note', note));
-    card.appendChild(head);
-    return card;
-  }
-
-  function buildStudioSetup() {
-    var card = studioCard('Session');
-    var label = makeEl('label', 'studio-field');
-    label.appendChild(makeEl('span', 'studio-field-label', 'Workout name'));
-    var input = makeEl('input', 'studio-input');
-    input.id = 'studioName';
-    input.type = 'text';
-    input.maxLength = MAX_TITLE;
-    input.dir = 'auto';
-    input.placeholder = 'e.g. Full Body Circuit';
-    input.value = builder.title;
-    input.setAttribute('enterkeyhint', 'done');
-    label.appendChild(input);
-    card.appendChild(label);
-
-    if (builder.error) card.appendChild(makeEl('p', 'studio-error', builder.error));
-
-    card.appendChild(makeEl('p', 'studio-field-label', 'Training days'));
-    var days = makeEl('div', 'studio-days');
-    DAY_LABELS.forEach(function (text, index) {
-      var on = builder.days.indexOf(index) !== -1;
-      var btn = makeEl('button', 'studio-day' + (on ? ' is-on' : ''), text);
-      btn.type = 'button';
-      btn.dataset.day = String(index);
-      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      btn.setAttribute('aria-label', DAY_LABELS_LONG[index]);
-      days.appendChild(btn);
-    });
-    card.appendChild(days);
-    return card;
-  }
-
-  function buildStudioTime() {
-    var card = studioCard('Target time', '30–45 min sweet spot');
-    var row = makeEl('div', 'studio-time');
-    [30, 45].forEach(function (minutes) {
-      var active = builder.target === minutes;
-      var btn = makeEl('button', 'studio-preset' + (active ? ' is-on' : ''), minutes + 'm');
-      btn.type = 'button';
-      btn.dataset.target = String(minutes);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      row.appendChild(btn);
-    });
-
-    var custom = makeEl('label', 'studio-minutes');
-    var num = makeEl('input');
-    num.id = 'studioMinutes';
-    num.type = 'number';
-    num.inputMode = 'numeric';
-    num.min = '10';
-    num.max = '120';
-    num.step = '5';
-    num.value = String(builder.target);
-    num.setAttribute('aria-label', 'Custom target minutes');
-    custom.appendChild(num);
-    custom.appendChild(makeEl('span', null, 'min'));
-    row.appendChild(custom);
-    card.appendChild(row);
-
-    var quality = planQuality(builder.exercises, builder.target);
-    var estimate = makeEl('p', 'studio-estimate');
-    estimate.id = 'studioEstimate';
-    estimate.textContent = '≈ ' + quality.minutes + ' min planned'
-      + (builder.target >= 30 && builder.target <= 45 ? ' · in the target zone' : '');
-    card.appendChild(estimate);
-    return card;
-  }
-
-  /* The program step: pick how many weeks it runs, then read the actual dates
-     as training days and rest days before the session is ever saved. */
-  function buildStudioSchedule() {
-    var sessions = builder.weeks * builder.days.length;
-    var card = studioCard('Program', builder.weeks + ' week' + (builder.weeks === 1 ? '' : 's'));
-
-    var row = makeEl('div', 'studio-time');
-    [2, 4, 6, 8].forEach(function (weeks) {
-      var active = builder.weeks === weeks;
-      var btn = makeEl('button', 'studio-preset' + (active ? ' is-on' : ''), weeks + 'w');
-      btn.type = 'button';
-      btn.dataset.week = String(weeks);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      btn.setAttribute('aria-label', weeks + ' weeks');
-      row.appendChild(btn);
-    });
-
-    var custom = makeEl('label', 'studio-minutes');
-    var num = makeEl('input');
-    num.id = 'studioWeeks';
-    num.type = 'number';
-    num.inputMode = 'numeric';
-    num.min = '1';
-    num.max = '12';
-    num.step = '1';
-    num.value = String(builder.weeks);
-    num.setAttribute('aria-label', 'Custom program weeks');
-    custom.appendChild(num);
-    custom.appendChild(makeEl('span', null, 'wk'));
-    row.appendChild(custom);
-    card.appendChild(row);
-
-    card.appendChild(makeEl('p', 'studio-estimate',
-      sessions + ' session' + (sessions === 1 ? '' : 's') + ' · ' +
-      (builder.days.length
-        ? builder.days.length + ' training day' + (builder.days.length === 1 ? '' : 's') + ' a week'
-        : 'pick at least one training day') +
-      ' · ' + builder.weeks * 7 + ' days'));
-
-    var start = fromKey(builder.startDate);
-    var first = new Date(start);
-    first.setDate(start.getDate() - start.getDay());
-    var lastKey = shiftKey(builder.startDate, builder.weeks * 7 - 1);
-
-    var head = makeEl('div', 'schedule-week schedule-head');
-    head.setAttribute('aria-hidden', 'true');
-    DAY_LABELS.forEach(function (label) {
-      head.appendChild(makeEl('span', 'schedule-weekday', label.slice(0, 1)));
-    });
-    card.appendChild(head);
-
-    for (var w = 0; w < builder.weeks; w += 1) {
-      var weekRow = makeEl('div', 'schedule-week');
-      for (var i = 0; i < 7; i += 1) {
-        var date = new Date(first);
-        date.setDate(first.getDate() + (w * 7) + i);
-        var key = keyOf(date);
-        var inWindow = key >= builder.startDate && key <= lastKey;
-        var training = inWindow && builder.days.indexOf(date.getDay()) !== -1;
-        var cell = makeEl('span', 'schedule-cell' +
-          (training ? ' is-workout' : '') +
-          (inWindow ? '' : ' is-out') +
-          (key === todayKey ? ' is-today' : ''), String(date.getDate()));
-        var label = date.toLocaleDateString(undefined, {
-          weekday: 'short', month: 'short', day: 'numeric'
-        });
-        label += !inWindow ? ' — before the program'
-          : training ? ' — training day' : ' — rest day';
-        cell.setAttribute('aria-label', label);
-        cell.title = label;
-        weekRow.appendChild(cell);
-      }
-      card.appendChild(weekRow);
-    }
-
-    var legend = makeEl('div', 'schedule-legend');
-    legend.appendChild(makeEl('span', 'schedule-key is-workout', 'Training'));
-    legend.appendChild(makeEl('span', 'schedule-key is-rest', 'Rest'));
-    card.appendChild(legend);
-    return card;
-  }
-
-  function buildMuscleMap() {
-    var coverage = planCoverage(builder.exercises);
-    var lit = coverage.covered;
-    var fullBody = lit.length >= 4 && builder.exercises.length >= 3;
-    var wrap = makeEl('div', 'muscle-wrap');
-
-    var map = makeEl('div', 'muscle-map');
-    map.innerHTML = muscleDiagram(lit);
-    wrap.appendChild(map);
-
-    var side = makeEl('div', 'muscle-side');
-    var count = makeEl('p', 'muscle-count');
-    count.appendChild(makeEl('b', null, String(lit.length)));
-    count.appendChild(document.createTextNode(' / ' + MUSCLE_GROUPS.length));
-    side.appendChild(count);
-    side.appendChild(makeEl('p', 'muscle-count-label',
-      builder.exercises.length ? 'muscle groups lit' : 'pick a movement'));
-
-    var legend = makeEl('div', 'muscle-legend');
-    MUSCLE_GROUPS.forEach(function (group) {
-      var on = lit.indexOf(group.key) !== -1;
-      legend.appendChild(makeEl('span', 'muscle-tag' + (on ? ' is-on' : ''), group.label));
-    });
-    side.appendChild(legend);
-
-    var flag = makeEl('div', 'muscle-flag' + (fullBody ? ' is-full' : ''));
-    flag.appendChild(makeEl('span', 'muscle-flag-mark', fullBody ? '◆' : '◇'));
-    flag.appendChild(makeEl('span', null,
-      fullBody ? 'Full Body' : 'Full Body at 4 of 5'));
-    side.appendChild(flag);
-    wrap.appendChild(side);
-    return wrap;
-  }
-
-  function balanceLabel(quality) {
-    if (!builder.exercises.length) return 'No plan';
-    if (quality.score < 45) return 'Weak';
-    if (quality.score < 65) return 'Building';
-    if (quality.score < 80) return 'Solid';
-    if (quality.score < 90) return 'Balanced';
-    return 'Complete';
-  }
-
-  /* The same red → amber → green language as the day progress bar: no score
-     number to decode, just where the plan sits on the scale. */
-  function buildBalanceCard() {
-    var quality = planQuality(builder.exercises, builder.target);
-    var card = makeEl('section', 'studio-card balance-card');
-    card.id = 'studioBalanceCard';
-
-    var head = makeEl('div', 'studio-card-head');
-    head.appendChild(makeEl('h3', null, 'Balance'));
-    head.appendChild(makeEl('span', 'balance-state', balanceLabel(quality)));
-    card.appendChild(head);
-
-    var scale = makeEl('div', 'balance-scale');
-    scale.style.setProperty('--p', quality.score + '%');
-    scale.setAttribute('role', 'progressbar');
-    scale.setAttribute('aria-valuemin', '0');
-    scale.setAttribute('aria-valuemax', '100');
-    scale.setAttribute('aria-valuenow', String(quality.score));
-    scale.setAttribute('aria-label', 'Workout balance: ' + balanceLabel(quality));
-    scale.appendChild(makeEl('span', 'balance-track'));
-    scale.appendChild(makeEl('span', 'balance-fill'));
-    var marker = makeEl('span', 'balance-marker');
-    marker.setAttribute('aria-hidden', 'true');
-    scale.appendChild(marker);
-    card.appendChild(scale);
-
-    var meta = makeEl('div', 'balance-meta');
-    meta.appendChild(makeEl('span', null, 'Weak'));
-    meta.appendChild(makeEl('span', 'balance-meta-mid',
-      '≈' + quality.minutes + ' min · ' + quality.coverage.covered.length + ' / 5 muscles'));
-    meta.appendChild(makeEl('span', null, 'Strong'));
-    card.appendChild(meta);
-
-    card.appendChild(makeEl('p', 'balance-tip', quality.tip));
-    return card;
-  }
-
-  function buildStudioPlan() {
-    var card = studioCard('Session plan',
-      builder.exercises.length + ' exercise' + (builder.exercises.length === 1 ? '' : 's'));
-
-    if (!builder.exercises.length) {
-      card.appendChild(makeEl('p', 'studio-empty',
-        'Nothing selected yet. Tap an exercise below or add your own.'));
-      return card;
-    }
-
-    var list = makeEl('ul', 'plan-list');
-    builder.exercises.forEach(function (exercise) {
-      var row = makeEl('li', 'plan-row');
-      var main = makeEl('button', 'plan-main');
-      main.type = 'button';
-      main.dir = 'auto';
-      main.dataset.demo = exercise.name;
-      main.setAttribute('aria-label', 'How to do ' + exercise.name);
-      main.appendChild(makeEl('span', 'plan-name', exercise.name));
-      var groups = exerciseGroups(exercise).map(groupLabel).filter(Boolean);
-      if (groups.length) {
-        main.appendChild(makeEl('span', 'plan-groups', groups.join(' · ')));
-      }
-      row.appendChild(main);
-
-      var controls = makeEl('div', 'plan-controls');
-      controls.dir = 'ltr';
-      controls.appendChild(planStepper('Sets', exercise, 'sets', 1, 20));
-      controls.appendChild(planStepper(exercise.unit === 'sec' ? 'Sec' : 'Reps',
-        exercise, 'reps', 1, 100));
-      row.appendChild(controls);
-
-      var remove = makeEl('button', 'plan-remove');
-      remove.type = 'button';
-      remove.dataset.remove = exercise.id;
-      remove.setAttribute('aria-label', 'Remove ' + exercise.name);
-      remove.innerHTML = X_SVG;
-      row.appendChild(remove);
-      list.appendChild(row);
-    });
-    card.appendChild(list);
-
-    var custom = makeEl('div', 'studio-custom');
-    custom.appendChild(makeEl('p', 'studio-field-label', 'Custom exercise'));
-    var name = makeEl('input', 'studio-input');
-    name.id = 'studioCustomName';
-    name.type = 'text';
-    name.maxLength = MAX_TITLE;
-    name.dir = 'auto';
-    name.placeholder = 'e.g. Chair Dips';
-    custom.appendChild(name);
-
-    var customRow = makeEl('div', 'studio-custom-row');
-    var select = makeEl('select', 'studio-select');
-    select.id = 'studioCustomGroup';
-    select.setAttribute('aria-label', 'Muscle group');
-    MUSCLE_GROUPS.forEach(function (group) {
-      var option = makeEl('option', null, group.label);
-      option.value = group.key;
-      if (builder.customGroup === group.key) option.selected = true;
-      select.appendChild(option);
-    });
-    customRow.appendChild(select);
-
-    [['studioCustomSets', '3', 'sets'], ['studioCustomReps', '12', 'reps']].forEach(function (item) {
-      var input = makeEl('input', 'studio-number');
-      input.id = item[0];
-      input.type = 'number';
-      input.inputMode = 'numeric';
-      input.min = '1';
-      input.max = item[0].indexOf('Sets') !== -1 ? '20' : '100';
-      input.value = item[1];
-      input.setAttribute('aria-label', 'Custom exercise ' + item[2]);
-      customRow.appendChild(input);
-    });
-
-    var add = makeEl('button', 'studio-add-custom', 'Add');
-    add.type = 'button';
-    add.dataset.customAdd = '1';
-    customRow.appendChild(add);
-    custom.appendChild(customRow);
-    card.appendChild(custom);
-    return card;
-  }
-
-  function planStepper(label, exercise, field, min, max) {
-    var wrap = makeEl('span', 'plan-stepper');
-    wrap.appendChild(makeEl('span', 'plan-step-label', label));
-    var down = makeEl('button', null, '−');
-    down.type = 'button';
-    down.dataset.step = field;
-    down.dataset.id = exercise.id;
-    down.dataset.delta = '-1';
-    down.setAttribute('aria-label', 'Fewer ' + field);
-    wrap.appendChild(down);
-    wrap.appendChild(makeEl('b', 'plan-step-value', String(exercise[field] || 0)));
-    var up = makeEl('button', null, '+');
-    up.type = 'button';
-    up.dataset.step = field;
-    up.dataset.id = exercise.id;
-    up.dataset.delta = '1';
-    up.setAttribute('aria-label', 'More ' + field);
-    wrap.appendChild(up);
-    return wrap;
-  }
-
-  function buildStudioLibrary() {
-    var card = studioCard('Exercise library', 'Bodyweight · no equipment');
-
-    var filters = makeEl('div', 'library-filters');
-    filters.setAttribute('role', 'group');
-    filters.setAttribute('aria-label', 'Filter exercises');
-    [{ key: 'all', label: 'All' }].concat(MUSCLE_GROUPS).forEach(function (group) {
-      var on = builder.filter === group.key;
-      var btn = makeEl('button', 'library-filter' + (on ? ' is-on' : ''), group.label);
-      btn.type = 'button';
-      btn.dataset.filter = group.key;
-      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      filters.appendChild(btn);
-    });
-    card.appendChild(filters);
-
-    var counts = {};
-    builder.exercises.forEach(function (exercise) {
-      counts[exercise.name.toLowerCase()] = (counts[exercise.name.toLowerCase()] || 0) + 1;
-    });
-
-    var list = makeEl('ul', 'library-list');
-    EXERCISE_LIBRARY.forEach(function (entry) {
-      if (builder.filter !== 'all' && exerciseGroups(entry).indexOf(builder.filter) === -1) return;
-      var row = makeEl('li', 'library-row');
-      var main = makeEl('button', 'library-main');
-      main.type = 'button';
-      main.dir = 'auto';
-      main.dataset.demo = entry.name;
-      main.setAttribute('aria-label', 'How to do ' + entry.name);
-      main.appendChild(makeEl('span', 'library-name', entry.name));
-      main.appendChild(makeEl('span', 'library-tag',
-        exerciseGroups(entry).map(groupLabel).join(' · ')));
-      row.appendChild(main);
-
-      row.appendChild(makeEl('span', 'library-dose',
-        entry.sets + ' × ' + entry.reps + (entry.unit === 'sec' ? 's' : '')));
-
-      var added = counts[entry.name.toLowerCase()] || 0;
-      var btn = makeEl('button', 'library-add' + (added ? ' is-added' : ''),
-        added ? '+' + added : '+');
-      btn.type = 'button';
-      btn.dataset.lib = entry.name;
-      btn.setAttribute('aria-label', 'Add ' + entry.name);
-      row.appendChild(btn);
-      list.appendChild(row);
-    });
-    card.appendChild(list);
-    return card;
-  }
-
-  function renderStudioFoot() {
-    els.studioFoot.textContent = '';
-
-    var w = builder.sessionId ? workoutById(builder.sessionId) : null;
-    if (w) {
-      var done = workoutDoneIds(w, todayKey).length;
-      var stats = makeEl('div', 'studio-foot-stats');
-      stats.appendChild(makeEl('b', null, done + ' / ' + w.exercises.length));
-      stats.appendChild(makeEl('span', null, 'exercises done'));
-      els.studioFoot.appendChild(stats);
-
-      var finish = makeEl('button', 'studio-action is-primary', 'Finish workout');
-      finish.type = 'button';
-      finish.dataset.studioAction = 'finish';
-      els.studioFoot.appendChild(finish);
-      return;
-    }
-
-    var quality = planQuality(builder.exercises, builder.target);
-    var stats = makeEl('div', 'studio-foot-stats');
-    stats.appendChild(makeEl('b', null, '≈ ' + quality.minutes + ' min'));
-    stats.appendChild(makeEl('span', null,
-      quality.coverage.covered.length + ' of ' + MUSCLE_GROUPS.length + ' muscle groups'));
-    els.studioFoot.appendChild(stats);
-
-    var save = makeEl('button', 'studio-action is-ghost', builder.editId ? 'Save' : 'Save only');
-    save.type = 'button';
-    save.dataset.studioAction = 'save';
-    els.studioFoot.appendChild(save);
-
-    var start = makeEl('button', 'studio-action is-primary', 'Start workout');
-    start.type = 'button';
-    start.dataset.studioAction = 'start';
-    els.studioFoot.appendChild(start);
-  }
-
-  function paintStudioStats() {
-    var estimate = document.getElementById('studioEstimate');
-    if (estimate) {
-      var quality = planQuality(builder.exercises, builder.target);
-      estimate.textContent = '≈ ' + quality.minutes + ' min planned'
-        + (builder.target >= 30 && builder.target <= 45 ? ' · in the target zone' : '');
-    }
-
-    var coverage = document.getElementById('studioCoverage');
-    if (coverage) {
-      coverage.textContent = '';
-      coverage.appendChild(buildMuscleMap());
-    }
-
-    var balance = document.getElementById('studioBalanceCard');
-    if (balance) balance.parentNode.replaceChild(buildBalanceCard(), balance);
-
-    renderStudioFoot();
-  }
-
-  function renderStudio() {
-    if (els.studio.hidden) return;
-
-    if (builder.sessionId) {
-      renderSessionStudio();
-      return;
-    }
-
-    els.studioKicker.textContent = builder.editId ? 'Edit session' : 'Workout builder';
-    els.studioTitle.textContent = 'Build a workout';
-    els.studioTitle.dir = 'auto';
-
-    var scroll = els.studioBody.scrollTop;
-    els.studioBody.textContent = '';
-    els.studioBody.appendChild(buildStudioSetup());
-    els.studioBody.appendChild(buildBalanceCard());
-    els.studioBody.appendChild(buildStudioSchedule());
-    els.studioBody.appendChild(buildStudioTime());
-
-    var muscleCard = studioCard('Muscles', 'Tap a movement for its demo');
-    var coverage = makeEl('div');
-    coverage.id = 'studioCoverage';
-    coverage.appendChild(buildMuscleMap());
-    muscleCard.appendChild(coverage);
-    els.studioBody.appendChild(muscleCard);
-
-    els.studioBody.appendChild(buildStudioPlan());
-    els.studioBody.appendChild(buildStudioLibrary());
-    els.studioBody.scrollTop = scroll;
-
-    renderStudioFoot();
-  }
-
-  function renderSessionStudio() {
-    var w = workoutById(builder.sessionId);
-    if (!w) {
-      closeStudio();
-      resetBuilder();
-      return;
-    }
-
-    els.studioKicker.textContent = 'In session';
-    els.studioTitle.textContent = w.title;
-    els.studioTitle.dir = 'auto';
-
-    var done = workoutDoneIds(w, todayKey);
-    var pct = w.exercises.length
-      ? Math.round((done.length / w.exercises.length) * 100)
-      : 0;
-
-    var scroll = els.studioBody.scrollTop;
-    els.studioBody.textContent = '';
-
-    var summary = makeEl('section', 'studio-card session-summary');
-    var summaryTop = makeEl('div', 'session-summary-top');
-    var summaryCopy = makeEl('div');
-    summaryCopy.appendChild(makeEl('p', 'studio-field-label',
-      w.focus || 'Training session'));
-    var count = makeEl('p', 'session-count');
-    count.appendChild(makeEl('b', null, String(done.length)));
-    count.appendChild(document.createTextNode(' of ' + w.exercises.length + ' done'));
-    summaryCopy.appendChild(count);
-    summaryTop.appendChild(summaryCopy);
-    var target = makeEl('span', 'session-target', '~' + (w.target || 35) + ' min');
-    summaryTop.appendChild(target);
-    summary.appendChild(summaryTop);
-
-    var meter = makeEl('div', 'quality-meter session-meter');
-    var fill = makeEl('span');
-    fill.style.width = pct + '%';
-    meter.appendChild(fill);
-    summary.appendChild(meter);
-    els.studioBody.appendChild(summary);
-
-    var listCard = studioCard('Exercises', 'Tap to tick off each set');
-    var list = makeEl('ul', 'session-list');
-    w.exercises.forEach(function (exercise) {
-      var complete = done.indexOf(exercise.id) !== -1;
-      var row = makeEl('li', 'session-row' + (complete ? ' is-done' : ''));
-      var btn = makeEl('button', 'session-toggle');
-      btn.type = 'button';
-      btn.dataset.sessionToggle = exercise.id;
-      btn.setAttribute('role', 'checkbox');
-      btn.setAttribute('aria-checked', complete ? 'true' : 'false');
-      btn.setAttribute('aria-label',
-        (complete ? 'Undo: ' : 'Complete: ') + exercise.name);
-
-      var mark = makeEl('span', 'mini-check');
-      mark.innerHTML = CHECK_SVG;
-      btn.appendChild(mark);
-
-      var main = makeEl('span', 'session-main');
-      main.dir = 'auto';
-      main.appendChild(makeEl('span', 'session-name', exercise.name));
-      main.appendChild(makeEl('span', 'session-groups',
-        exerciseGroups(exercise).map(groupLabel).join(' · ')));
-      btn.appendChild(main);
-
-      btn.appendChild(makeEl('span', 'session-dose', workoutDose(exercise)));
-      row.appendChild(btn);
-
-      var guide = makeEl('button', 'session-guide');
-      guide.type = 'button';
-      guide.dataset.demo = exercise.name;
-      guide.setAttribute('aria-label', 'How to do ' + exercise.name);
-      guide.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-        'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-        '<circle cx="12" cy="12" r="9"/><path d="M10 8.6l5 3.4-5 3.4z"/></svg>';
-      row.appendChild(guide);
-      list.appendChild(row);
-    });
-    listCard.appendChild(list);
-    els.studioBody.appendChild(listCard);
-
-    var note = makeEl('p', 'session-note',
-      'Every exercise auto-completes the session. Finish early and it still logs what you did.');
-    els.studioBody.appendChild(note);
-    els.studioBody.scrollTop = scroll;
-
-    renderStudioFoot();
-  }
-
-  function onStudioClick(event) {
-    var target = event.target.closest && event.target.closest(
-      '[data-lib],[data-remove],[data-step],[data-target],[data-week],[data-filter],[data-day],' +
-      '[data-custom-add],[data-session-toggle],[data-studio-action]');
-    if (!target) return;
-
-    if (target.dataset.studioAction) {
-      var action = target.dataset.studioAction;
-      if (action === 'save' || action === 'start') {
-        if (!builder.exercises.length) {
-          builder.error = 'Add at least one exercise before saving or starting.';
-          renderStudio();
-          return;
-        }
-        var workout = commitBuilderWorkout();
-        if (action === 'start') {
-          openSession(workout);
-        } else {
-          closeStudio();
-          resetBuilder();
-          renderAll();
-          toast('✓ Workout saved · ' + workout.title);
-        }
-      } else if (action === 'finish') {
-        var session = builder.sessionId ? workoutById(builder.sessionId) : null;
-        if (session) finishWorkout(session);
-      }
-      return;
-    }
-
-    if (target.dataset.lib) {
-      addLibraryExercise(target.dataset.lib);
-      renderStudio();
-      return;
-    }
-
-    if (target.dataset.remove) {
-      builder.exercises = builder.exercises.filter(function (exercise) {
-        return exercise.id !== target.dataset.remove;
-      });
-      renderStudio();
-      return;
-    }
-
-    if (target.dataset.step) {
-      var exercise = builder.exercises.filter(function (item) {
-        return item.id === target.dataset.id;
-      })[0];
-      if (!exercise) return;
-      var field = target.dataset.step === 'sets' ? 'sets' : 'reps';
-      var next = (exercise[field] || 0) + Number(target.dataset.delta || 0);
-      exercise[field] = Math.max(1, Math.min(field === 'sets' ? 20 : 100, next));
-      renderStudio();
-      return;
-    }
-
-    if (target.dataset.target) {
-      builder.target = Number(target.dataset.target);
-      renderStudio();
-      return;
-    }
-
-    if (target.dataset.week) {
-      builder.weeks = Number(target.dataset.week);
-      renderStudio();
-      return;
-    }
-
-    if (target.dataset.filter) {
-      builder.filter = target.dataset.filter;
-      renderStudio();
-      return;
-    }
-
-    if (target.dataset.day != null) {
-      var day = Number(target.dataset.day);
-      var index = builder.days.indexOf(day);
-      if (index === -1) builder.days.push(day);
-      else builder.days.splice(index, 1);
-      renderStudio();
-      return;
-    }
-
-    if (target.dataset.customAdd) {
-      addCustomExercise();
-      return;
-    }
-
-    if (target.dataset.sessionToggle) {
-      var current = builder.sessionId ? workoutById(builder.sessionId) : null;
-      if (current) toggleWorkoutExercise(current, target.dataset.sessionToggle);
-    }
-  }
-
-  function onStudioInput(event) {
-    var target = event.target;
-    if (target.id === 'studioName') {
-      builder.title = target.value;
-      return;
-    }
-    if (target.id === 'studioMinutes') {
-      var minutes = parseInt(target.value, 10);
-      if (minutes >= 10 && minutes <= 120) {
-        builder.target = minutes;
-        paintStudioStats();
-      }
-    }
-  }
-
-  function onStudioChange(event) {
-    if (event.target.id === 'studioCustomGroup') {
-      builder.customGroup = event.target.value;
-    }
-    if (event.target.id === 'studioWeeks') {
-      var weeks = parseInt(event.target.value, 10);
-      if (weeks >= 1 && weeks <= 12) {
-        builder.weeks = weeks;
-        renderStudio();
-      }
-    }
-  }
-
-  /* --------------------------- exercise guide ---------------------------- */
-
-  var demo = { open: false, returnFocus: null };
-
-  function openDemo(name) {
-    var text = trimText(name, MAX_TITLE);
-    if (!text) return;
-    var entry = libraryEntry(text);
-    var exercise = {
-      name: text,
-      group: entry ? entry.group : groupFromName(text)
-    };
-    var groups = exerciseGroups(exercise);
-    var motion = exerciseMotion(exercise);
-
-    demo.returnFocus = document.activeElement;
-    demo.open = true;
-
-    els.demoTitle.textContent = text;
-    els.demoTitle.dir = 'auto';
-    els.demoKicker.textContent = (MOTION_LABELS[motion] || 'Movement') + ' · demo';
-    els.demoStage.innerHTML = exerciseFigure(motion);
-    els.demoBody.innerHTML = muscleDiagram(groups);
-    els.demoCue.textContent = exerciseCue(exercise);
-    els.demoCue.dir = 'auto';
-    els.demoDose.textContent = entry
-      ? entry.sets + ' × ' + entry.reps + (entry.unit === 'sec' ? 's hold' : ' reps')
-      : '3 sets';
-
-    els.demoTags.textContent = '';
-    if (groups.length) {
-      groups.forEach(function (key) {
-        els.demoTags.appendChild(makeEl('span', 'demo-tag', groupLabel(key)));
-      });
-    } else {
-      els.demoTags.appendChild(makeEl('span', 'demo-tag is-muted', 'No target'));
-    }
-
-    els.demo.hidden = false;
-    document.body.classList.add('demo-open');
-    if (els.demoClose.focus) els.demoClose.focus({ preventScroll: true });
-  }
-
-  function closeDemo() {
-    if (!demo.open) return;
-    demo.open = false;
-    els.demo.hidden = true;
-    els.demoStage.textContent = '';
-    document.body.classList.remove('demo-open');
-    var back = demo.returnFocus;
-    demo.returnFocus = null;
-    if (back && back.focus && document.contains(back)) {
-      back.focus({ preventScroll: true });
-    }
-  }
-
-  /* -------------------------------- programs ----------------------------- */
-
   function linkedTaskFor(p, title) {
     var key = String(title || '').toLowerCase();
     for (var i = 0; i < state.tasks.length; i++) {
@@ -4883,8 +3165,6 @@
     });
     if (changed) save();
   }
-
-  var PROGRAM_PHASES = ['Foundation', 'Build', 'Peak'];
 
   /* ------------------------------ superfocus ----------------------------- */
 
@@ -5011,19 +3291,6 @@
           : 'Nothing sharp yet · tap a task on Today';
     }
 
-    Array.prototype.forEach.call(
-      document.querySelectorAll('.sf-keep'),
-      function (el) { el.classList.remove('sf-keep'); }
-    );
-    if (!on) return;
-
-    /* The task lists stay legible and tappable so a task can be chosen in
-       place; the chrome around them — logo, week strip, scale, headers — is
-       what blurs away. */
-    Array.prototype.forEach.call(
-      document.querySelectorAll('#viewToday .section'),
-      function (section) { section.classList.add('sf-keep'); }
-    );
   }
 
   /* -------------------------------- render all ---------------------------- */
@@ -5206,7 +3473,11 @@
   }
 
   function renderAll(flash) {
-    todayKey = keyOf(new Date());
+    /* A repaint after midnight follows the open day forward, so a tick made
+       just past midnight lands on the new day instead of the old one. */
+    var nextToday = keyOf(new Date());
+    if (nextToday !== todayKey && selectedKey === todayKey) selectedKey = nextToday;
+    todayKey = nextToday;
     if (selectedKey > todayKey) selectedKey = todayKey;
 
     /* Superfocus owns the screen: edit affordances are never painted on it. */
@@ -5469,6 +3740,9 @@
         task.recurring = data.recurring;
         if (data.recurring) task.date = '';
         else if (!task.date) task.date = targetKey;
+        /* A key stored by an older build could be empty (non-ASCII names
+           used to strip to ""). Backfill it once, then keep it stable. */
+        if (!task.key) task.key = streakKeyFor(data.title);
       });
       /* Every day but today renders its own sealed snapshot, so an edit made
          on a viewed day has to land in that day's copy too — including a
@@ -5482,6 +3756,7 @@
             item.why = data.why;
             item.time = data.time;
             item.recurring = data.recurring;
+            if (!item.key) item.key = streakKeyFor(data.title);
           });
         }
       }
@@ -5768,10 +4043,6 @@
     program: {
       title: 'Delete this program?',
       note: 'Its routine items are removed from your list with it.'
-    },
-    workout: {
-      title: 'Delete this workout?',
-      note: 'Its exercise history and session logs go with it.'
     }
   };
 
@@ -5885,17 +4156,6 @@
     return null;
   }
 
-  function removeProgram(p) {
-    var ids = state.tasks.filter(function (t) { return t.programId === p.id; })
-      .map(function (t) { return t.id; });
-    state.programs = state.programs.filter(function (item) { return item.id !== p.id; });
-    purgeTasks(ids);
-    save();
-    renderAll();
-    toast('✓ Program deleted' +
-      (ids.length ? ' · ' + ids.length + ' linked item' + (ids.length === 1 ? '' : 's') + ' removed' : ''));
-  }
-
   function deleteFromSheet() {
     if (!editingId) return;
     var id = editingId;
@@ -5995,12 +4255,6 @@
     renderCalendar();
   });
 
-  els.studioClose.addEventListener('click', closeStudio);
-  els.studioBody.addEventListener('click', onStudioClick);
-  els.studioBody.addEventListener('input', onStudioInput);
-  els.studioBody.addEventListener('change', onStudioChange);
-  els.studioFoot.addEventListener('click', onStudioClick);
-
   els.editBtn.addEventListener('click', function () {
     editMode = !editMode;
     renderAll();
@@ -6013,17 +4267,6 @@
     els.editChallenges.classList.toggle('is-on', manageChallenges);
     els.editChallenges.setAttribute('aria-pressed', manageChallenges ? 'true' : 'false');
   });
-
-  /* Any exercise name can open the animated guide, from the page or the studio. */
-  document.addEventListener('click', function (event) {
-    var trigger = event.target.closest ? event.target.closest('[data-demo]') : null;
-    if (!trigger) return;
-    event.preventDefault();
-    openDemo(trigger.dataset.demo);
-  });
-
-  els.demoClose.addEventListener('click', closeDemo);
-  els.demoVeil.addEventListener('click', closeDemo);
 
   Array.prototype.forEach.call(els.tabbar.querySelectorAll('.tab'), function (tab) {
     tab.addEventListener('click', function () {
@@ -6092,9 +4335,7 @@
 
   document.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape') return;
-    if (!els.demo.hidden) closeDemo();
-    else if (!els.confirm.hidden) closeConfirm(true);
-    else if (!els.studio.hidden) closeStudio();
+    if (!els.confirm.hidden) closeConfirm(true);
     else if (!els.sheet.hidden) closeSheet();
     else if (superfocusOn()) stopSuperfocus();
   });
@@ -6152,8 +4393,7 @@
   }
 
   function canPull() {
-    if (pull.loading || superfocusOn() || !els.sheet.hidden || !els.confirm.hidden ||
-      !els.studio.hidden || !els.demo.hidden) return false;
+    if (pull.loading || superfocusOn() || !els.sheet.hidden || !els.confirm.hidden) return false;
     return (window.scrollY || document.documentElement.scrollTop || 0) <= 0;
   }
 
@@ -6269,7 +4509,7 @@
     var hadController = !!navigator.serviceWorker.controller;
     var swReloaded = false;
     var shellModalOpen = function () {
-      return [els.sheet, els.confirm, els.studio, els.demo].some(function (el) {
+      return [els.sheet, els.confirm].some(function (el) {
         return el && !el.hidden;
       });
     };
