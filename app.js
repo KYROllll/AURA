@@ -1962,11 +1962,11 @@
     return n;
   }
 
-  /* Every key a habit answers to: the stable stored key (which survives a
+  /* Every key an item answers to: the stable stored key (which survives a
      rename) and the slug of the title it carries now, so a day frozen before
-     keys were stored still links to the routine. A Hebrew habit keeps its
+     keys were stored still links to the routine. A Hebrew name keeps its
      letters instead of collapsing to an empty key. */
-  function habitKeys(task) {
+  function streakKeys(task) {
     var keys = {};
     if (task.key) keys[task.key] = true;
     var slug = streakKeyFor(task.title);
@@ -1974,14 +1974,16 @@
     return keys;
   }
 
-  /* A tick counts for a habit when the day's own record carries it, or — for
-     a recurring habit — when a same-kind item with the habit's stable key was
-     ticked. The key is what makes consecutive days work: a habit that was
-     removed and re-added (a new record id, the same routine) keeps its run
-     instead of dropping back to 0. The match stays strict on identity: only
-     recurring habits borrow across ids (a one-off Ideal Day card never does),
-     and an exact record that is present but unticked always wins — a sibling
-     can never hand its tick to a habit that was not completed. */
+  /* A tick counts for an item when the day's own record carries it, or when a
+     same-kind item with the item's stable key was ticked there. The key is
+     what makes consecutive days work: a routine that was removed and re-added
+     (a new record id, the same name) keeps its run instead of dropping back to
+     0. That holds for a one-off Ideal Day task as much as for a recurring
+     habit — a "לצחצח שיניים" card completed yesterday and again today is one
+     run. Identity stays strict: an exact record that is present but unticked
+     always wins, and only items of the same kind (habit with habit, one-off
+     with one-off) from the same program can stand in, so a habit can never
+     borrow a task's tick or hand one over. */
   function taskDoneOn(task, key) {
     if (!task) return false;
     var record = state.days[key];
@@ -1993,12 +1995,13 @@
     var sameId = items.filter(function (item) { return item.id === task.id; })[0];
     if (sameId) return done.indexOf(sameId.id) !== -1;
 
-    if (!task.recurring) return false;
-    var keys = habitKeys(task);
+    var keys = streakKeys(task);
     return items.some(function (item) {
-      if (!item.recurring) return false;
+      /* A one-off task and a habit are different kinds, so a shared name in
+         the other list can never join this item's run. */
+      if (!!item.recurring !== !!task.recurring) return false;
       if ((item.programId || '') !== (task.programId || '')) return false;
-      var itemKeys = habitKeys(item);
+      var itemKeys = streakKeys(item);
       var match = false;
       Object.keys(itemKeys).forEach(function (candidate) {
         if (keys[candidate]) match = true;
@@ -2018,7 +2021,7 @@
         cursor = shiftKey(cursor, -1);
         continue;
       }
-      /* The run ends on the first day the habit was not done: an unticked
+      /* The run ends on the first day the item was not done: an unticked
          today is not a streak, and it must not be dressed up as one. */
       if (!taskDoneOn(task, cursor)) break;
       n += 1;
