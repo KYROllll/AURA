@@ -2258,12 +2258,17 @@
   }
 
   /* The new week slides in from the side it came from, so the strip reads as
-     one continuous line rather than a repaint. */
+     one continuous line rather than a repaint. The motion is restarted on every
+     tap (even a repeat in the same direction) and cleared on a timer so a
+     missed animationend can never leave the strip stuck mid-slide. */
   function animateWeekStrip(direction) {
     els.weekStrip.classList.remove('wk-from-next', 'wk-from-prev');
-    /* Restart the keyframes even when the same direction repeats. */
     void els.weekStrip.offsetWidth;
     els.weekStrip.classList.add(direction > 0 ? 'wk-from-next' : 'wk-from-prev');
+    if (animateWeekStrip._timer) clearTimeout(animateWeekStrip._timer);
+    animateWeekStrip._timer = setTimeout(function () {
+      if (els.weekStrip) els.weekStrip.classList.remove('wk-from-next', 'wk-from-prev');
+    }, 420);
   }
 
   function stepWeek(direction) {

@@ -524,24 +524,28 @@ button {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
   -webkit-user-select: none;
   user-select: none;
+  /* Clip the sliding week so it enters from outside the strip instead of
+     overflowing the nav and shoving the arrows around. */
+  overflow: hidden;
+  will-change: transform, opacity;
 }
 
 @keyframes wkFromNext {
-  from { opacity: 0.4; transform: translateX(16px); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; transform: translateX(56px) scale(0.96); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
 }
 
 @keyframes wkFromPrev {
-  from { opacity: 0.4; transform: translateX(-16px); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; transform: translateX(-56px) scale(0.96); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
 }
 
 .weekstrip.wk-from-next {
-  animation: wkFromNext 0.22s var(--ease) both;
+  animation: wkFromNext 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .weekstrip.wk-from-prev {
-  animation: wkFromPrev 0.22s var(--ease) both;
+  animation: wkFromPrev 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
