@@ -2027,13 +2027,14 @@
     return n;
   }
 
-  /* A badge belongs to the instance ticked on the day on screen, so an
-     unticked card never wears one. The run only reads as a streak from its
-     second consecutive day, and the number is the real count of days. */
-  function streakBadge(task, key) {
-    if (!taskDoneOn(task, key)) return 0;
-    var run = streakFor(task, key);
-    return run >= 2 ? run : 0;
+  /* The run a card can show, and only while that exact instance is ticked on
+     the day on screen: `isDone` is an id match, so a sibling habit can never
+     lend a badge to a card that was not completed. The number the pill shows
+     is `streakFromRun`, the same rule the Calendar uses — the first completion
+     shows no pill, two consecutive days read `1`, three read `2`. */
+  function streakRun(task, key) {
+    if (!isDone(task.id, key)) return 0;
+    return streakFor(task, key);
   }
 
   // Smallest completed count whose rounded percentage clears the win bar.
@@ -2045,7 +2046,14 @@
     return total;
   }
 
+  /* One tap, one change: a duplicated click for the same card is ignored, so
+     a tap can never tick and immediately untick the same item. */
+  var TOGGLE_GUARD_MS = 350;
+  var lastToggle = { id: '', key: '', at: 0 };
+
   function toggleTask(id, dayKey) {
+    /* The day is the one the card was painted for, not whatever the view has
+       moved to since, so a tick can never land on a neighbouring day. */
     var key = dayKey || selectedKey;
     /* Rest is enforced here, not just by hiding the list: a concealed row or
        a stale handler still cannot tick a rest day. */
@@ -2053,13 +2061,23 @@
       toast('Rest day · check-offs are paused');
       return;
     }
-    var record = state.days[key];
-    if (!record && key === todayKey) record = syncTodaySnapshot();
-    if (!record) return;
 
-    /* Only a task that belongs to this day can be ticked on it. */
+    /* Today is rebuilt from the live task list on every render, so it is
+       refreshed here too: a stale record can never swallow the tick. Past
+       days stay sealed and are read as they are. */
+    var record = key === todayKey ? syncTodaySnapshot() : state.days[key];
+    if (!record) return;
+    if (!Array.isArray(record.items)) record.items = [];
+    if (!Array.isArray(record.done)) record.done = [];
+
+    /* Only a task that belongs to this day's own record can be ticked. */
     var onDay = record.items.some(function (item) { return item.id === id; });
     if (!onDay) return;
+
+    var stamp = Date.now();
+    if (lastToggle.id === id && lastToggle.key === key &&
+        stamp - lastToggle.at < TOGGLE_GUARD_MS) return;
+    lastToggle = { id: id, key: key, at: stamp };
 
     var list = record.done.slice();
     var index = list.indexOf(id);
@@ -2486,8 +2504,13 @@
     check.setAttribute('aria-checked', done ? 'true' : 'false');
     check.setAttribute('aria-label', (done ? 'Mark not done: ' : 'Complete: ') + task.title);
     check.innerHTML = CHECK_SVG;
-    check.addEventListener('click', function () {
-      toggleTask(task.id);
+    /* The card's own day and id: the tick cannot follow a later view change or
+       bubble into a parent handler and act on a different item. */
+    var cardKey = selectedKey;
+    check.addEventListener('click', function (event) {
+      event.stopPropagation();
+      event.preventDefault();
+      toggleTask(task.id, cardKey);
     });
 
     /* A program task keeps its structure: it is checked off here but never
@@ -2546,11 +2569,13 @@
     side.className = 'task-side';
 
     /* Only the ticked instance on this day owns a badge, so no run can leak
-       onto an unrelated or unfinished card beside it. */
-    var streak = streakBadge(task, selectedKey);
+       onto an unrelated or unfinished card beside it. The pill counts the
+       streak exactly as the Calendar does: two days in a row read `1`. */
+    var run = streakRun(task, selectedKey);
+    var streak = streakFromRun(run);
     if (streak > 0) {
-      var badge = makeEl('span', 'streak' + (streak >= 3 ? ' is-hot' : ''), '🔥 ' + streak);
-      badge.setAttribute('title', streak + ' consecutive days');
+      var badge = makeEl('span', 'streak' + (run >= 3 ? ' is-hot' : ''), '🔥 ' + streak);
+      badge.setAttribute('title', run + ' consecutive days');
       side.appendChild(badge);
     }
 
