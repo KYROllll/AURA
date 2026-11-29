@@ -3035,10 +3035,10 @@ body.editing .task-del {
 
 /* ====================== TODAY · ACTIVE CHALLENGES ====================== */
 
+/* Leads the day's lists, above Ideal Day, so no divider sits between it and
+   the focus card — it reads as the day's headline, not a footnote. */
 .section-challenge-today {
-  margin-top: 24px;
-  padding-top: 20px;
-  border-top: 1px solid rgba(239, 122, 192, 0.2);
+  margin-top: 26px;
 }
 
 .challenge-mark {

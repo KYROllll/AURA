@@ -2940,12 +2940,31 @@
     toast('✓ Challenge deleted');
   }
 
+  /* Active tracks own the top of the tab: live ones first, then the ones
+     still to start, then everything already closed. */
+  function challengeRank(st) {
+    if (st.kind === 'live' || st.kind === 'won') return 0;
+    if (st.kind === 'scheduled') return 1;
+    return 2;
+  }
+
   function renderChallenges() {
     els.challengeList.textContent = '';
     els.challengeList.classList.toggle('is-managing', manageChallenges);
 
-    state.challenges.forEach(function (ch, index) {
-      var st = challengeStatus(ch);
+    /* Sorted copy: the stored order is left alone, so live sync never rewrites
+       the challenge list just to put it on screen. Each card keeps the accent
+       of its stored position, so reordering never repaints its color. */
+    var ordered = state.challenges.map(function (ch, index) {
+      return { ch: ch, index: index, st: challengeStatus(ch) };
+    }).sort(function (a, b) {
+      return challengeRank(a.st) - challengeRank(b.st) || a.index - b.index;
+    });
+
+    ordered.forEach(function (entry) {
+      var ch = entry.ch;
+      var index = entry.index;
+      var st = entry.st;
       var todayRest = isRestDay(todayKey);
       var build = challengeMode(ch) === 'build';
       var todayItems = challengeItemsFor(ch, todayKey);

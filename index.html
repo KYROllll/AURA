@@ -32,7 +32,7 @@
   <link rel="icon" href="./icons/favicon.png" sizes="any" type="image/png" />
   <link rel="icon" href="./icons/icon-192.png" sizes="192x192" type="image/png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="./style.css?v=54" />
+  <link rel="stylesheet" href="./style.css?v=55" />
 </head>
 <body>
   <a class="skip" href="#plan">Skip to today's plan</a>
@@ -298,6 +298,21 @@
         </div>
       </section>
 
+      <!-- ======================= ACTIVE CHALLENGES ======================== -->
+      <!-- Sits above the day's lists: an active challenge is the first thing
+           the day says, so it never hides below Ideal Day. -->
+      <section class="section section-challenge-today" id="challengeTodaySection" aria-labelledby="challengeTodayTitle" hidden>
+        <header class="section-head">
+          <div>
+            <h2 class="section-title" id="challengeTodayTitle">
+              <span class="challenge-mark" aria-hidden="true">◆</span> Active Challenges
+            </h2>
+            <p class="section-sub" id="challengeTodayCount">0 actions</p>
+          </div>
+        </header>
+        <div class="today-challenge-list" id="challengeTodayList"></div>
+      </section>
+
       <!-- ============================ TODAY PLAN ========================= -->
       <section class="section" id="plan" aria-labelledby="planTitle">
         <header class="section-head">
@@ -349,19 +364,6 @@
         <p class="empty" id="nnEmpty" hidden>
           Nothing is non-negotiable yet. Add the habits that hold everything else up.
         </p>
-      </section>
-
-      <!-- ======================= ACTIVE CHALLENGES ======================== -->
-      <section class="section section-challenge-today" id="challengeTodaySection" aria-labelledby="challengeTodayTitle" hidden>
-        <header class="section-head">
-          <div>
-            <h2 class="section-title" id="challengeTodayTitle">
-              <span class="challenge-mark" aria-hidden="true">◆</span> Active Challenges
-            </h2>
-            <p class="section-sub" id="challengeTodayCount">0 actions</p>
-          </div>
-        </header>
-        <div class="today-challenge-list" id="challengeTodayList"></div>
       </section>
     </div>
 
@@ -728,7 +730,7 @@
     <div class="noscript">AURA needs JavaScript to run your day.</div>
   </noscript>
 
-  <script src="./supabase-client.js?v=54"></script>
-  <script src="./app.js?v=54"></script>
+  <script src="./supabase-client.js?v=55"></script>
+  <script src="./app.js?v=55"></script>
 </body>
 </html>
