@@ -74,8 +74,6 @@
     nnList: document.getElementById('nnList'),
     nnEmpty: document.getElementById('nnEmpty'),
     nnCount: document.getElementById('nnCount'),
-    nnPausedSection: document.getElementById('nnPausedSection'),
-    nnPausedList: document.getElementById('nnPausedList'),
     addBtn: document.getElementById('addBtn'),
     editBtn: document.getElementById('editBtn'),
     viewToday: document.getElementById('viewToday'),
@@ -942,8 +940,8 @@
       why: trimText(raw.why, MAX_WHY),
       time: normalizeTime(raw.time),
       recurring: recurring,
-      /* Habits are managed automatically: `habitActive` lets a missed habit
-         pause without being deleted, and `habitSince` keeps a brand-new habit
+      /* Habits are managed automatically: `habitActive` hides a missed habit
+         without deleting its record, and `habitSince` keeps a brand-new habit
          from being judged on days before it existed. */
       habitActive: recurring ? raw.habitActive !== false : true,
       habitSince: recurring ? validDateKey(raw.habitSince) : null,
@@ -1790,7 +1788,7 @@
 
   /* Legacy program items still belong to their day record, but Today no longer
      renders a Program Routine block, so they stay out of the live score. A
-     paused habit is visible but does not drag the day down. */
+     stopped habit is hidden from the lists, so it stays out of the score too. */
   function scoreTasksOn(key) {
     return activeTasksOn(key).filter(function (task) {
       return !task.programId && task.habitActive !== false;
@@ -1920,10 +1918,11 @@
   }
 
   /* Habits need no manual add button. A task completed on consecutive Ideal
-     Days is promoted automatically; a habit that misses consecutive days is
-     paused (not deleted) and returns the moment it is completed again. This
-     runs before every paint, so the logic is the same offline, after a reload
-     and after a cloud snapshot lands. */
+     Days is promoted automatically; a habit that misses consecutive days
+     stops being active and is hidden from the lists, then returns once it is
+     completed across consecutive days again. This runs before every paint, so
+     the logic is the same offline, after a reload and after a cloud snapshot
+     lands. */
   function evaluateHabits() {
     /* A rest day freezes streaks and check-offs alike, so habit automation
        holds still too instead of retiring something during recovery. */
@@ -1948,12 +1947,12 @@
       }
 
       if (task.habitActive === false) {
-        /* Ticking a paused habit anywhere in the latest days revives it, so
-           the user can always bring a habit back without a separate add. */
-        if (taskDoneOn(task, todayKey) || taskDoneOn(task, yesterday)) {
-          task.habitActive = true;
-          changed = true;
-        }
+        /* A stopped habit stays out of the lists until it is completed across
+           consecutive days again, mirroring the promotion rule. */
+        if (doneRunEnding(task, todayKey, HABIT_DAYS_TO_PROMOTE) < HABIT_DAYS_TO_PROMOTE) return;
+        task.habitActive = true;
+        task.habitSince = shiftKey(todayKey, -(HABIT_DAYS_TO_PROMOTE - 1));
+        changed = true;
         return;
       }
 
@@ -2413,7 +2412,6 @@
     }
     if (done) li.classList.add('is-done');
     if (isProgram) li.classList.add('is-program');
-    if (task.recurring && task.habitActive === false) li.classList.add('is-dormant');
     if (flash && flash === task.id) li.classList.add('just-done');
 
     var check = document.createElement('button');
@@ -2475,12 +2473,6 @@
       top.appendChild(tag);
     }
 
-    if (task.recurring && task.habitActive === false) {
-      var pausedTag = makeEl('span', 'task-paused', 'PAUSED');
-      pausedTag.setAttribute('title', 'Missed two days · complete it to bring it back');
-      top.appendChild(pausedTag);
-    }
-
     var title = makeEl('span', 'task-title', task.title);
     title.dir = 'auto';
     top.appendChild(title);
@@ -2538,7 +2530,9 @@
   /* Rest is a strict state on Today: the day's lists are concealed behind a
      quiet moon panel, so there is no list — and no check-off — to work with. */
   function pausedItemCount(key) {
-    return activeTasksOn(key).filter(function (task) { return !task.programId; }).length;
+    return activeTasksOn(key).filter(function (task) {
+      return !task.programId && task.habitActive !== false;
+    }).length;
   }
 
   function renderRestState() {
@@ -2571,18 +2565,12 @@
        personal habits, so they never enter Ideal Day or Non-Negotiables. */
     var items = dayItems(selectedKey);
     var plan = items.filter(function (t) { return !t.recurring && !t.programId; });
-    var habits = items.filter(function (t) { return t.recurring && !t.programId; });
-    var activeHabits = habits.filter(function (t) { return t.habitActive !== false; });
-    var pausedHabits = habits.filter(function (t) { return t.habitActive === false; });
+    var activeHabits = items.filter(function (t) {
+      return t.recurring && !t.programId && t.habitActive !== false;
+    });
 
     fillList(els.planList, plan, els.planEmpty, flash);
     fillList(els.nnList, activeHabits, els.nnEmpty, flash);
-    fillList(els.nnPausedList, pausedHabits, null, flash);
-
-    /* With paused habits on screen, the paused block itself explains the empty
-       active list, so the “no habits yet” copy would only confuse. */
-    if (els.nnEmpty) els.nnEmpty.hidden = activeHabits.length > 0 || pausedHabits.length > 0;
-    if (els.nnPausedSection) els.nnPausedSection.hidden = pausedHabits.length === 0;
 
     function countLabel(list, noun) {
       var done = list.filter(function (t) { return isDone(t.id, selectedKey); }).length;
@@ -2590,11 +2578,8 @@
         (list.length ? ' · ' + done + ' done' : '');
     }
 
-    var nnLabel = countLabel(activeHabits, 'habit');
-    if (pausedHabits.length) nnLabel += ' · ' + pausedHabits.length + ' paused';
-
     els.planCount.textContent = countLabel(plan, 'task');
-    els.nnCount.textContent = nnLabel;
+    els.nnCount.textContent = countLabel(activeHabits, 'habit');
   }
   function linkedTaskFor(p, title) {
     var key = String(title || '').toLowerCase();
@@ -3068,7 +3053,7 @@
         if (data.recurring) {
           task.date = '';
           /* A habit turned on by hand starts counting today, never further
-             back, so it cannot be paused for days before it existed. */
+             back, so it cannot be retired for days before it existed. */
           if (becameHabit) {
             task.habitSince = todayKey;
             task.habitActive = true;

@@ -1316,51 +1316,6 @@ body.editing .task-del {
   box-shadow: 0 0 10px rgba(245, 201, 78, 0.5);
 }
 
-/* A paused habit stays visible and tappable so completing it revives it, but
-   it reads as dormant and stays out of the day's score. */
-.task-card.is-dormant {
-  opacity: 0.66;
-  border-style: dashed;
-  background: linear-gradient(175deg, #17161b 0%, #111014 100%);
-}
-
-.task-list-nn .task-card.is-dormant::before {
-  background: rgba(168, 162, 180, 0.32);
-  box-shadow: none;
-}
-
-.task-paused {
-  flex: none;
-  padding: 2px 7px;
-  border-radius: 7px;
-  border: 1px solid rgba(168, 162, 180, 0.24);
-  background: rgba(168, 162, 180, 0.08);
-  color: var(--muted);
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: 0.09em;
-  line-height: 1.3;
-}
-
-.nn-paused {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px dashed rgba(168, 162, 180, 0.18);
-}
-
-.nn-paused[hidden] {
-  display: none;
-}
-
-.nn-paused-head {
-  margin: 0 2px 9px;
-  font-size: 9.5px;
-  font-weight: 750;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--muted-dim);
-}
-
 .empty {
   margin: 0;
   padding: 18px 16px;
