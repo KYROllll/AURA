@@ -113,7 +113,6 @@
     fieldTitle: document.getElementById('fieldTitle'),
     fieldWhy: document.getElementById('fieldWhy'),
     fieldTime: document.getElementById('fieldTime'),
-    fieldRecurring: document.getElementById('fieldRecurring'),
     formError: document.getElementById('formError'),
     labelTitle: document.getElementById('labelTitle'),
     labelWhy: document.getElementById('labelWhy'),
@@ -220,7 +219,6 @@
   })();
   var editMode = false;
   var editingId = null;
-  var newRecurring = false;
   var toastTimer = 0;
 
   /* Access-code gate configuration. The secret code is NEVER stored or
@@ -2853,17 +2851,20 @@
 
   /* The one streak walk the whole app reads: the header pill, the Calendar's
      Current and Best tiles are all this function, so no two numbers can drift.
-     A run counts consecutive WIN days; rest days and days that carried nothing
-     scheduled are neutral, so they neither add to a run nor break it. Only a
-     LOSS ends it — and an open today is not a loss yet, so today's shortfall
-     never wipes out the run behind it. A lone win day is not a streak yet, so
-     both tiles report the run's second day as `1` (see `streakFromRun`). */
+     A run counts consecutive WIN days: today counts once it is won, and an
+     open today (still in progress or with nothing scheduled) falls back to
+     yesterday instead of ending the run behind it. Rest days freeze the run.
+     Any other day ends it — a LOSS for sure, and also a day that carried
+     nothing scheduled, so an old past run can never stay labelled "current"
+     after the days since it have gone quiet. A lone win day is not a streak
+     yet, so both tiles report the run's second day as `1` (see
+     `streakFromRun`). */
   function winStreaks() {
     var current = 0;
     var cursor = todayKey;
     for (var guard = 0; guard < MAX_STREAK; guard += 1) {
       var mark = dayTally(cursor);
-      if (mark === 'rest' || mark === 'empty') {
+      if (mark === 'rest') {
         cursor = shiftKey(cursor, -1);
         continue;
       }
@@ -2872,7 +2873,8 @@
         cursor = shiftKey(cursor, -1);
         continue;
       }
-      /* Today can still be won, so it never ends yesterday's run. */
+      /* Today can still be won, or may simply have nothing on it yet, so it
+         never ends the run behind it. */
       if (cursor === todayKey) {
         cursor = shiftKey(cursor, -1);
         continue;
@@ -2980,24 +2982,20 @@
 
   function applySheetMode() {
     els.taskExtras.hidden = false;
-    els.sheetTitle.textContent = editingId
-      ? 'Edit task'
-      : (newRecurring ? 'New non-negotiable' : 'New task');
+    els.sheetTitle.textContent = editingId ? 'Edit task' : 'New task';
     els.labelTitle.textContent = 'Task';
     els.labelWhy.textContent = 'Why it matters';
     els.fieldTitle.placeholder = 'What are you doing?';
     els.fieldWhy.placeholder = 'Where does this take you?';
   }
 
-  function openTaskSheet(task, recurringPreset) {
+  function openTaskSheet(task) {
     if (task && task.programId) return;
     editingId = task ? task.id : null;
-    newRecurring = !!recurringPreset;
 
     els.fieldTitle.value = task ? task.title : '';
     els.fieldWhy.value = task ? task.why : '';
     els.fieldTime.value = task ? task.time : '';
-    els.fieldRecurring.checked = task ? !!task.recurring : newRecurring;
     els.sheetDelete.hidden = !task;
     clearError();
     applySheetMode();
@@ -3034,12 +3032,12 @@
     var data = {
       title: title,
       why: trimText(els.fieldWhy.value, MAX_WHY),
-      time: normalizeTime(els.fieldTime.value),
-      recurring: els.fieldRecurring.checked
+      time: normalizeTime(els.fieldTime.value)
     };
 
     /* A new task lands on the exact day being viewed, so a past day can be
-       filled in later. Only non-negotiables recur beyond it. */
+       filled in later. Habits are never switched on by hand: a task earned
+       its place as a habit once it is completed on consecutive Ideal Days. */
     var targetKey = selectedKey;
 
     if (editingId) {
@@ -3048,20 +3046,8 @@
         task.title = data.title;
         task.why = data.why;
         task.time = data.time;
-        var becameHabit = data.recurring && !task.recurring;
-        task.recurring = data.recurring;
-        if (data.recurring) {
-          task.date = '';
-          /* A habit turned on by hand starts counting today, never further
-             back, so it cannot be retired for days before it existed. */
-          if (becameHabit) {
-            task.habitSince = todayKey;
-            task.habitActive = true;
-            task.autoHabit = false;
-          }
-        } else if (!task.date) {
-          task.date = targetKey;
-        }
+        /* Habits keep their automatic status untouched by an edit. */
+        if (!task.recurring && !task.date) task.date = targetKey;
         /* A key stored by an older build could be empty (non-ASCII names
            used to strip to ""). Backfill it once, then keep it stable. */
         if (!task.key) task.key = streakKeyFor(data.title);
@@ -3077,7 +3063,6 @@
             item.title = data.title;
             item.why = data.why;
             item.time = data.time;
-            item.recurring = data.recurring;
             if (!item.key) item.key = streakKeyFor(data.title);
           });
         }
@@ -3088,11 +3073,11 @@
         title: data.title,
         why: data.why,
         time: data.time,
-        recurring: data.recurring,
+        recurring: false,
         habitActive: true,
-        habitSince: data.recurring ? targetKey : null,
+        habitSince: null,
         autoHabit: false,
-        date: data.recurring ? '' : targetKey,
+        date: targetKey,
         key: streakKeyFor(data.title),
         createdAt: Date.now()
       };
@@ -3305,7 +3290,7 @@
 
   /* -------------------------------- events ------------------------------- */
 
-  els.addBtn.addEventListener('click', function () { openTaskSheet(null, false); });
+  els.addBtn.addEventListener('click', function () { openTaskSheet(null); });
 
   /* Rest days are a deliberate choice, so a single tap toggles the selected
      date. They never score as a win or a loss, and they can only be claimed
