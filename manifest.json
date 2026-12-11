@@ -1,7 +1,7 @@
 {
   "name": "AURA // DAILY OS",
   "short_name": "AURA",
-  "description": "A daily discipline OS: today's plan, non-negotiables, challenges, programs and the streaks that keep them alive.",
+  "description": "A daily discipline OS: today's plan, automatic non-negotiables and the streaks that keep them alive.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

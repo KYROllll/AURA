@@ -9,7 +9,7 @@
   <title>AURA // DAILY OS</title>
   <meta
     name="description"
-    content="AURA is a daily discipline OS: your plan, your non-negotiables, your challenges and your streaks — in one dark, focused screen."
+    content="AURA is a daily discipline OS: your plan, your automatic habits and your streaks — in one dark, focused screen."
   />
   <meta name="theme-color" content="#08070b" />
   <meta name="color-scheme" content="dark" />
@@ -32,7 +32,7 @@
   <link rel="icon" href="./icons/favicon.png" sizes="any" type="image/png" />
   <link rel="icon" href="./icons/icon-192.png" sizes="192x192" type="image/png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="./style.css?v=56" />
+  <link rel="stylesheet" href="./style.css?v=57" />
 </head>
 <body>
   <a class="skip" href="#plan">Skip to today's plan</a>
@@ -268,7 +268,7 @@
         <p class="rest-state-kicker">Rest day on</p>
         <h2 class="rest-state-title" id="restStateTitle">Recovery is part of the plan.</h2>
         <p class="rest-state-note">
-          Tasks, habits and challenge check-offs are paused for this day.
+          Tasks and habit check-offs are paused for this day.
           Nothing to win, nothing to lose — the streak stays frozen.
         </p>
         <p class="rest-state-count" id="restStateCount">0 items paused</p>
@@ -296,21 +296,6 @@
           <span class="focus-dot" aria-hidden="true"></span>
           <span class="focus-tip">Blurred, quiet, locked</span>
         </div>
-      </section>
-
-      <!-- ======================= ACTIVE CHALLENGES ======================== -->
-      <!-- Sits above the day's lists: an active challenge is the first thing
-           the day says, so it never hides below Ideal Day. -->
-      <section class="section section-challenge-today" id="challengeTodaySection" aria-labelledby="challengeTodayTitle" hidden>
-        <header class="section-head">
-          <div>
-            <h2 class="section-title" id="challengeTodayTitle">
-              <span class="challenge-mark" aria-hidden="true">◆</span> Active Challenges
-            </h2>
-            <p class="section-sub" id="challengeTodayCount">0 actions</p>
-          </div>
-        </header>
-        <div class="today-challenge-list" id="challengeTodayList"></div>
       </section>
 
       <!-- ============================ TODAY PLAN ========================= -->
@@ -350,50 +335,28 @@
             </h2>
             <p class="section-sub" id="nnCount">0 habits</p>
           </div>
-          <div class="section-actions">
-            <button class="icon-btn add-btn" id="addHabitBtn" type="button" title="Add a non-negotiable">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-              <span class="sr-only">Add a non-negotiable</span>
-            </button>
-          </div>
+          <span class="nn-auto-badge" title="Detected and managed automatically">
+            <span class="nn-auto-dot" aria-hidden="true"></span> AUTO
+          </span>
         </header>
+
+        <p class="nn-auto-note">
+          Detected from your Ideal Day. Complete a task two days in a row and it
+          becomes a habit — miss two days and it pauses until you return.
+        </p>
 
         <ul class="task-list task-list-nn" id="nnList"></ul>
         <p class="empty" id="nnEmpty" hidden>
-          Nothing is non-negotiable yet. Add the habits that hold everything else up.
+          No active habits yet. Complete the same task two days in a row and it lands here.
         </p>
+
+        <div class="nn-paused" id="nnPausedSection" hidden>
+          <p class="nn-paused-head">
+            Paused after two missed days · complete one to bring it back
+          </p>
+          <ul class="task-list task-list-nn" id="nnPausedList"></ul>
+        </div>
       </section>
-    </div>
-
-    <!-- ============================ CHALLENGES =========================== -->
-    <div class="view" id="viewChallenges" hidden>
-      <header class="view-head">
-        <div>
-          <p class="view-kicker">Multi-day pressure</p>
-          <h2>Challenges</h2>
-          <p class="view-sub">Pick a track. Show up daily. Win the streak.</p>
-        </div>
-        <div class="section-actions">
-          <button class="icon-btn edit-btn" id="editChallenges" type="button" aria-pressed="false" title="Manage challenges">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 20h4.2L19 9.2a2.1 2.1 0 0 0 0-3l-1.2-1.2a2.1 2.1 0 0 0-3 0L4 15.8V20Z" />
-              <path d="m13.6 6.4 4 4" />
-            </svg>
-            <span class="sr-only">Manage challenges</span>
-          </button>
-          <button class="icon-btn add-btn" id="addChallengeBtn" type="button" title="New challenge">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            <span class="sr-only">New challenge</span>
-          </button>
-        </div>
-      </header>
-
-      <div class="challenge-list" id="challengeList"></div>
-      <p class="empty" id="challengesEmpty" hidden>No challenges yet. Create a track that scares you a little.</p>
     </div>
 
     <!-- ============================= CALENDAR ============================= -->
@@ -541,19 +504,6 @@
       </span>
       <span class="tab-label">Today</span>
     </button>
-    <button class="tab" type="button" data-view="challenges">
-      <span class="tab-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M8 3.8h8v3.7a4 4 0 0 1-8 0V3.8Z" />
-          <path d="M8 4.8H5.7a1.4 1.4 0 0 0-1.3 1.6A4 4 0 0 0 8 10.1" />
-          <path d="M16 4.8h2.3a1.4 1.4 0 0 1 1.3 1.6A4 4 0 0 1 16 10.1" />
-          <path d="M12 11.5v4.2" />
-          <path d="M8.8 20h6.4" />
-          <path d="M9.6 20c0-2.2 1-3.2 2.4-4.6 1.4 1.4 2.4 2.4 2.4 4.6" />
-        </svg>
-      </span>
-      <span class="tab-label">Challenges</span>
-    </button>
     <button class="tab" type="button" data-view="calendar">
       <span class="tab-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -639,53 +589,6 @@
           </div>
         </div>
 
-        <div class="field-extra" id="trackDates" hidden>
-          <div class="field-row field-row-dates">
-            <label class="field field-time">
-              <span class="field-label">Start date</span>
-              <input id="fieldStartDate" type="date" />
-            </label>
-            <label class="field field-time">
-              <span class="field-label">End date</span>
-              <input id="fieldEndDate" type="date" />
-            </label>
-          </div>
-          <p class="date-hint" id="dateHint">7 days</p>
-        </div>
-
-        <div class="field-extra" id="trackExtras" hidden>
-          <div class="field" id="challengeModeField" hidden>
-            <span class="field-label">Challenge mode</span>
-            <div class="mode-toggle" role="radiogroup" aria-label="Challenge mode">
-              <button class="mode-option is-active" type="button" data-challenge-mode="habit" role="radio" aria-checked="true">
-                <b>Habit / Streak</b>
-                <span>Same daily checklist</span>
-              </button>
-              <button class="mode-option" type="button" data-challenge-mode="build" role="radio" aria-checked="false">
-                <b>Build / Milestone</b>
-                <span>A task per day slot</span>
-              </button>
-            </div>
-            <p class="field-hint" id="challengeModeHint">A recurring checklist for every day of the window.</p>
-          </div>
-
-          <label class="field">
-            <span class="field-label">Length <span class="optional">days</span></span>
-            <input id="fieldDuration" type="number" inputmode="numeric" min="2" max="90" step="1" value="7" />
-          </label>
-
-          <label class="field">
-            <span class="field-label" id="labelItems">Daily checklist <span class="optional">one per line</span></span>
-            <textarea
-              id="fieldItems"
-              dir="auto"
-              rows="4"
-              maxlength="600"
-              placeholder="No added sugar&#10;2L water&#10;20 minute walk"
-            ></textarea>
-          </label>
-        </div>
-
         <p class="form-error" id="formError" role="alert" hidden>Give the task a name first.</p>
 
         <div class="sheet-actions">
@@ -730,7 +633,7 @@
     <div class="noscript">AURA needs JavaScript to run your day.</div>
   </noscript>
 
-  <script src="./supabase-client.js?v=56"></script>
-  <script src="./app.js?v=56"></script>
+  <script src="./supabase-client.js?v=57"></script>
+  <script src="./app.js?v=57"></script>
 </body>
 </html>

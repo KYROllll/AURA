@@ -1031,6 +1031,39 @@ button {
   vertical-align: 1px;
 }
 
+/* Habits are automatic: a quiet badge and one line state the rule instead of
+   an add button. */
+.nn-auto-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 201, 78, 0.3);
+  background: rgba(245, 201, 78, 0.08);
+  color: var(--gold-bright);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  line-height: 1;
+}
+
+.nn-auto-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--gold-bright);
+  box-shadow: 0 0 7px rgba(245, 201, 78, 0.65);
+}
+
+.nn-auto-note {
+  margin: -2px 2px 12px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
 /* ============================== TASK CARDS ============================== */
 
 .task-list {
@@ -1281,6 +1314,51 @@ body.editing .task-del {
 .task-list-nn .task-card.is-done::before {
   background: var(--gold-bright);
   box-shadow: 0 0 10px rgba(245, 201, 78, 0.5);
+}
+
+/* A paused habit stays visible and tappable so completing it revives it, but
+   it reads as dormant and stays out of the day's score. */
+.task-card.is-dormant {
+  opacity: 0.66;
+  border-style: dashed;
+  background: linear-gradient(175deg, #17161b 0%, #111014 100%);
+}
+
+.task-list-nn .task-card.is-dormant::before {
+  background: rgba(168, 162, 180, 0.32);
+  box-shadow: none;
+}
+
+.task-paused {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(168, 162, 180, 0.24);
+  background: rgba(168, 162, 180, 0.08);
+  color: var(--muted);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  line-height: 1.3;
+}
+
+.nn-paused {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px dashed rgba(168, 162, 180, 0.18);
+}
+
+.nn-paused[hidden] {
+  display: none;
+}
+
+.nn-paused-head {
+  margin: 0 2px 9px;
+  font-size: 9.5px;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted-dim);
 }
 
 .empty {
@@ -1631,22 +1709,6 @@ body.editing .task-del {
   gap: 11px;
 }
 
-.field-row-dates {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-}
-
-.date-hint {
-  margin: -3px 0 10px;
-  font-size: 10.5px;
-  font-weight: 650;
-  color: var(--muted-dim);
-  font-variant-numeric: tabular-nums;
-}
-
-.date-hint.is-bad {
-  color: #fca5a5;
-}
-
 .field-time,
 .field-toggle {
   min-width: 0;
@@ -1894,7 +1956,7 @@ body.editing .task-del {
 }
 
 /* ==========================================================================
-   V2 — LOSS/WIN scale, superfocus, challenges, programs, tab bar
+   V2 — LOSS/WIN scale, superfocus, automatic habits, tab bar
    ========================================================================== */
 
 /* The switch is the Superfocus ON/OFF control. */
@@ -2231,8 +2293,8 @@ body.editing .task-del {
   width: min(430px, calc(100% - 22px));
   display: grid;
   /* minmax(0, …) lets a column shrink below the label's min-content width, so
-     "Challenges" / "Calendar" can never push past the bar and get cut. */
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+     "Calendar" / "Account" can never push past the bar and get cut. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 3px;
   padding: 6px 5px;
   /* Nothing in the bar may clip a label's descender. */
@@ -2304,17 +2366,6 @@ body.editing .task-del {
   filter: drop-shadow(0 0 10px rgba(245, 201, 78, 0.6));
 }
 
-.tab[data-view="challenges"].is-active {
-  color: #ffd9ef;
-  background: linear-gradient(180deg, rgba(239, 122, 192, 0.18), rgba(239, 122, 192, 0.05));
-  box-shadow: inset 0 0 0 1px rgba(239, 122, 192, 0.3);
-}
-
-.tab[data-view="challenges"].is-active .tab-icon {
-  color: #f7a6d6;
-  filter: drop-shadow(0 0 10px rgba(239, 122, 192, 0.55));
-}
-
 .tab[data-view="calendar"].is-active {
   color: #d9fbe6;
   background: linear-gradient(180deg, rgba(34, 197, 94, 0.2), rgba(34, 197, 94, 0.05));
@@ -2335,662 +2386,6 @@ body.editing .task-del {
 .tab[data-view="account"].is-active .tab-icon {
   color: #c4b5fd;
   filter: drop-shadow(0 0 10px rgba(167, 139, 250, 0.6));
-}
-
-/* =========================== TRACK CARDS =============================== */
-
-.challenge-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.track-card {
-  position: relative;
-  overflow: hidden;
-  padding: 15px 15px 14px;
-  border-radius: 20px;
-  background: linear-gradient(165deg, #1b1a20 0%, #131217 60%, #0c0b10 100%);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-
-.track-card::before {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  top: 0;
-  height: 2px;
-  background: linear-gradient(90deg, var(--track-a, #8b5cf6), var(--track-b, #f5c94e));
-  opacity: 0.85;
-}
-
-.challenge-list .track-card {
-  padding: 14px 14px 13px;
-  border-radius: 18px;
-  border-color: rgba(174, 146, 255, 0.16);
-  background:
-    radial-gradient(120% 120% at 100% 0%, rgba(139, 92, 246, 0.1), transparent 62%),
-    linear-gradient(165deg, #171a20 0%, #101216 58%, #0a0a0d 100%);
-}
-
-/* The card's own hairline is enough; the accent band would only add weight. */
-.challenge-list .track-card::before {
-  display: none;
-}
-
-.challenge-list .track-title {
-  font-size: 15.5px;
-}
-
-.challenge-list .track-why {
-  margin-top: 4px;
-  font-size: 10.5px;
-  line-height: 1.4;
-}
-
-.challenge-list .track-status {
-  padding: 4px 7px;
-  font-size: 8px;
-}
-
-.challenge-list .track-meter {
-  height: 5px;
-  margin-top: 11px;
-}
-
-.challenge-list .track-meta {
-  margin-top: 6px;
-  font-size: 9.5px;
-}
-
-.challenge-list .track-days {
-  gap: 2px;
-  margin-top: 9px;
-}
-
-.challenge-list .track-check {
-  margin-top: 11px;
-  padding-top: 10px;
-}
-
-.challenge-list .mini-list {
-  gap: 0;
-}
-
-/* Quiet rows: a hairline between actions, no stacked boxes. */
-.challenge-list .mini-item {
-  min-height: 27px;
-  padding: 3px 0;
-  border-radius: 0;
-  background: transparent;
-  font-size: 11.5px;
-}
-
-.challenge-list .mini-item + .mini-item {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
-}
-
-.challenge-list .mini-item.is-done {
-  background: transparent;
-}
-
-.track-card.is-won {
-  border-color: rgba(34, 197, 94, 0.3);
-}
-
-.track-card.is-won::before {
-  background: linear-gradient(90deg, #22c55e, #00e676, #fbbf24);
-}
-
-.track-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.track-title-wrap {
-  min-width: 0;
-}
-
-.track-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-  text-align: start;
-  unicode-bidi: plaintext;
-}
-
-.track-why {
-  margin: 5px 0 0;
-  font-size: 11px;
-  line-height: 1.42;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-  text-align: start;
-  unicode-bidi: plaintext;
-}
-
-.track-status {
-  flex: none;
-  padding: 5px 8px;
-  border-radius: 999px;
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  line-height: 1;
-  border: 1px solid transparent;
-}
-
-/* Running right now: the one solid gold pill on the card, with a live dot. */
-.track-status.is-live {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: #1b1204;
-  background: linear-gradient(180deg, #ffe6a3, #f5c94e);
-  border-color: transparent;
-  box-shadow: 0 0 14px rgba(245, 201, 78, 0.36);
-}
-
-.track-status.is-live::before {
-  content: "";
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #1b1204;
-  animation: liveDot 1.9s var(--ease) infinite;
-}
-
-@keyframes liveDot {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.25; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .track-status.is-live::before {
-    animation: none;
-  }
-}
-
-.track-status.is-scheduled {
-  color: #f6e9bf;
-  background: rgba(245, 201, 78, 0.12);
-  border-color: rgba(245, 201, 78, 0.32);
-}
-
-.track-status.is-rest {
-  color: var(--muted);
-  background: rgba(168, 162, 180, 0.09);
-  border-color: rgba(168, 162, 180, 0.16);
-}
-
-.track-meter {
-  height: 7px;
-  margin-top: 13px;
-  border-radius: 999px;
-  background: rgba(168, 162, 180, 0.13);
-  overflow: hidden;
-}
-
-/* The timeline is a clock, not a verdict: it only ever shows how much of the
-   window has elapsed, so it keeps the card's own accent gradient whether the
-   card is live, won or lost. Outcome colours belong to the status pill and the
-   day marks. */
-.track-meter span {
-  display: block;
-  height: 100%;
-  width: 0;
-  border-radius: inherit;
-  background: linear-gradient(90deg, var(--track-a, #8b5cf6), var(--track-b, #f5c94e));
-  box-shadow: 0 0 12px var(--track-b, #f5c94e);
-  transition: width 0.55s var(--ease);
-}
-
-.track-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 7px;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--muted-dim);
-  font-variant-numeric: tabular-nums;
-}
-
-.track-meta b {
-  color: var(--ink-dim);
-  font-weight: 750;
-}
-
-/* The challenge's own beginning and finish, stated on the card. */
-.track-dates {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
-  direction: ltr;
-}
-
-.track-date {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--ink-dim);
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-
-.track-date-sep {
-  font-size: 9px;
-  color: var(--muted-dim);
-}
-
-.track-dates-len {
-  margin-inline-start: auto;
-  font-size: 9px;
-  font-weight: 700;
-  color: var(--muted-dim);
-  font-variant-numeric: tabular-nums;
-}
-
-.track-days {
-  display: flex;
-  gap: 3px;
-  margin-top: 11px;
-}
-
-.day-mark {
-  flex: 1;
-  height: 3.5px;
-  border-radius: 999px;
-  background: rgba(168, 162, 180, 0.14);
-}
-
-.day-mark.is-won {
-  background: var(--green);
-  box-shadow: 0 0 7px rgba(34, 197, 94, 0.55);
-}
-
-.day-mark.is-today {
-  background: var(--gold);
-  box-shadow: 0 0 8px rgba(245, 201, 78, 0.7);
-}
-
-.day-mark.is-missed {
-  background: rgba(239, 68, 68, 0.45);
-}
-
-/* Build tracks: one clean toggle unfolds every day's milestones in place. */
-.track-expand {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  min-height: 38px;
-  margin-top: 12px;
-  padding: 0 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(168, 162, 180, 0.14);
-  background: rgba(7, 8, 12, 0.42);
-  color: var(--ink-dim);
-  font: inherit;
-  font-size: 10px;
-  font-weight: 750;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: border-color 0.25s var(--ease), background 0.25s var(--ease),
-    color 0.25s var(--ease);
-}
-
-.track-expand:active {
-  transform: scale(0.995);
-}
-
-.track-expand.is-open {
-  border-color: rgba(245, 201, 78, 0.28);
-  background: rgba(245, 201, 78, 0.07);
-  color: var(--gold-bright);
-}
-
-.track-expand-chev {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  opacity: 0.8;
-  transition: transform 0.3s var(--ease);
-}
-
-.track-expand-chev svg {
-  width: 14px;
-  height: 14px;
-}
-
-.track-expand.is-open .track-expand-chev {
-  transform: rotate(180deg);
-}
-
-/* 0fr → 1fr keeps the reveal smooth without measuring the content. */
-.track-plan {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition: grid-template-rows 0.34s var(--ease), opacity 0.28s var(--ease);
-}
-
-.track-plan.is-open {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-
-.track-plan-inner {
-  min-height: 0;
-  overflow: hidden;
-}
-
-.track-plan-days {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  margin: 10px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.track-plan-day {
-  padding: 9px 11px;
-  border-radius: 11px;
-  border: 1px solid rgba(168, 162, 180, 0.1);
-  background: rgba(7, 8, 12, 0.4);
-}
-
-.track-plan-day.is-today {
-  border-color: rgba(245, 201, 78, 0.26);
-  background: rgba(245, 201, 78, 0.06);
-}
-
-.track-plan-day.is-rest {
-  border-color: rgba(167, 139, 250, 0.22);
-}
-
-.track-plan-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0 0 5px;
-  font-size: 9px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted-dim);
-}
-
-.track-plan-dayno {
-  color: var(--gold-bright);
-  font-weight: 800;
-}
-
-.track-plan-date {
-  font-variant-numeric: tabular-nums;
-}
-
-.track-plan-tag {
-  margin-inline-start: auto;
-  padding: 2px 6px;
-  border-radius: 999px;
-  border: 1px solid rgba(168, 162, 180, 0.2);
-  font-size: 8px;
-  font-weight: 800;
-}
-
-.track-plan-tag.is-won {
-  border-color: rgba(34, 197, 94, 0.3);
-  color: #86efac;
-}
-
-.track-plan-tag.is-rest {
-  border-color: rgba(167, 139, 250, 0.3);
-  color: #c4b5fd;
-}
-
-.track-plan-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  margin: 0;
-  padding: 2px 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--ink-dim);
-  overflow-wrap: anywhere;
-}
-
-.track-plan-tick {
-  flex: none;
-  width: 11px;
-  font-size: 10.5px;
-  font-weight: 800;
-  line-height: 1.6;
-  color: #4ade80;
-  text-align: center;
-}
-
-.track-plan-text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* A ticked task keeps its day's record, struck the way Today strikes it. */
-.track-plan-item.is-done {
-  color: var(--muted);
-}
-
-.track-plan-item.is-done .track-plan-text {
-  text-decoration: line-through;
-  text-decoration-color: rgba(168, 162, 180, 0.5);
-}
-
-.challenge-list .track-plan-item {
-  font-size: 11.5px;
-}
-
-.track-check {
-  margin-top: 13px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(168, 162, 180, 0.09);
-}
-
-.track-check-label {
-  margin: 0 0 7px;
-  font-size: 8.5px;
-  font-weight: 750;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-  color: var(--muted-dim);
-}
-
-.mini-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.mini-item {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 32px;
-  padding: 4px 8px;
-  border-radius: 10px;
-  background: rgba(7, 10, 16, 0.36);
-  font-size: 12px;
-  color: var(--ink-dim);
-  text-align: start;
-  line-height: 1.3;
-}
-
-.mini-check {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1.5px solid rgba(168, 162, 180, 0.4);
-  background: transparent;
-  color: #fff;
-  transition: background 0.2s var(--ease), border-color 0.2s var(--ease);
-}
-
-.mini-check svg {
-  width: 10px;
-  height: 10px;
-  opacity: 0;
-  transform: scale(0.4);
-  transition: opacity 0.16s, transform 0.22s var(--pop);
-}
-
-.mini-item.is-done {
-  background: rgba(34, 197, 94, 0.07);
-}
-
-.mini-item.is-done .mini-check {
-  background: var(--green);
-  border-color: transparent;
-  box-shadow: 0 0 10px rgba(34, 197, 94, 0.45);
-}
-
-.mini-item.is-done .mini-check svg {
-  opacity: 1;
-  transform: scale(1);
-}
-
-.mini-item.is-done .mini-text {
-  color: var(--muted);
-  text-decoration: line-through;
-  text-decoration-color: rgba(168, 162, 180, 0.5);
-}
-
-.mini-text {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  text-align: start;
-  unicode-bidi: plaintext;
-}
-
-.track-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.track-btn {
-  flex: 1;
-  min-height: 40px;
-  padding: 0 12px;
-  border-radius: 12px;
-  font-size: 12.5px;
-  font-weight: 700;
-  border: 1px solid transparent;
-  transition: transform 0.15s var(--ease);
-}
-
-.track-btn:active {
-  transform: scale(0.97);
-}
-
-.track-btn.is-primary {
-  background: linear-gradient(180deg, var(--gold-bright), var(--gold));
-  color: var(--gold-ink);
-  box-shadow: 0 8px 20px rgba(245, 201, 78, 0.2);
-}
-
-.track-del {
-  display: none;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  margin-inline-start: 4px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  background: rgba(239, 68, 68, 0.12);
-  color: #fca5a5;
-}
-
-.track-del svg {
-  width: 11px;
-  height: 11px;
-}
-
-.track-edit {
-  display: none;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  margin-inline-start: 4px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid rgba(167, 139, 250, 0.3);
-  background: rgba(139, 92, 246, 0.12);
-  color: #d8ccff;
-}
-
-.track-edit svg {
-  width: 11px;
-  height: 11px;
-}
-
-/* Manage mode reveals each track's edit and delete controls. */
-.challenge-list.is-managing .track-del,
-.challenge-list.is-managing .track-edit {
-  display: grid;
-}
-
-.track-actions .track-del,
-.track-actions .track-edit {
-  flex: none;
-  align-self: center;
-  margin: 0;
-}
-
-/* ===================== CHALLENGE VERDICT ================================ */
-
-.track-status.is-win {
-  color: #06110a;
-  background: linear-gradient(180deg, var(--green-bright), var(--green));
-  border-color: transparent;
-  box-shadow: 0 0 16px rgba(34, 197, 94, 0.35);
-}
-
-.track-status.is-loss {
-  color: #fee2e2;
-  background: rgba(239, 68, 68, 0.16);
-  border-color: rgba(239, 68, 68, 0.4);
-}
-
-.track-card.is-loss {
-  border-color: rgba(239, 68, 68, 0.28);
-}
-
-.track-card.is-loss::before {
-  background: linear-gradient(90deg, #ef4444, #f59e0b);
 }
 
 /* ============================== TEXTAREA ================================ */
@@ -3035,119 +2430,6 @@ body.editing .task-del {
 .field input[type="number"]::-webkit-inner-spin-button {
   -webkit-appearance: none;
   margin: 0;
-}
-
-/* ====================== TODAY · ACTIVE CHALLENGES ====================== */
-
-/* Leads the day's lists, above Ideal Day, so no divider sits between it and
-   the focus card — it reads as the day's headline, not a footnote. */
-.section-challenge-today {
-  margin-top: 26px;
-}
-
-.challenge-mark {
-  margin-inline-end: 5px;
-  font-size: 9px;
-  vertical-align: 1px;
-  color: #c4b5fd;
-}
-
-.today-challenge-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.today-challenge-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.today-challenge-copy {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.today-challenge-name,
-.today-challenge-meta {
-  text-align: start;
-}
-
-/* Keep every row's label against the check control, whichever way the card
-   runs — mixed-language items should not drift to the far edge. */
-.today-challenge-card[dir="rtl"] .mini-text {
-  text-align: right;
-}
-
-.today-challenge-card[dir="ltr"] .mini-text {
-  text-align: left;
-}
-
-.today-challenge-name {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 760;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-.today-challenge-meta {
-  margin: 3px 0 0;
-  font-size: 9.5px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-.today-challenge-chip {
-  flex: none;
-  padding: 4px 7px;
-  border-radius: 7px;
-  border: 1px solid rgba(174, 146, 255, 0.28);
-  background: rgba(139, 92, 246, 0.11);
-  color: #ddd0ff;
-  font-size: 7.5px;
-  font-weight: 800;
-  letter-spacing: 0.09em;
-  line-height: 1.2;
-}
-
-.today-challenge-card {
-  padding: 12px 13px;
-  border-radius: 18px;
-  border: 1px solid rgba(174, 146, 255, 0.2);
-  background:
-    radial-gradient(130% 120% at 100% 0%, rgba(139, 92, 246, 0.12), transparent 62%),
-    linear-gradient(160deg, #181a22 0%, #121117 60%, #0b0a10 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-
-.today-challenge-card.is-done {
-  border-color: rgba(34, 197, 94, 0.32);
-}
-
-.today-challenge-items {
-  margin-top: 8px;
-}
-
-/* Same quiet rows as the Challenges tab, so both read as one system. */
-.today-challenge-card .mini-item {
-  min-height: 30px;
-  padding: 2px 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.today-challenge-card .mini-item + .mini-item {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
-}
-
-.today-challenge-card .mini-item.is-done {
-  background: transparent;
 }
 
 /* ------------------------------ calendar ------------------------------- */
@@ -3476,13 +2758,12 @@ body.editing .task-del {
   }
 }
 
-/* ====================== REST DAYS + CHALLENGE MODES ==================== */
+/* ============================ REST DAYS ================================ */
 
 /* Rest is strict: the day’s lists are concealed rather than dimmed, so a
    check-off has nothing left to latch onto. The moon panel stands in. */
 body.rest-day #plan,
 body.rest-day .section-nn,
-body.rest-day .section-challenge-today,
 body.rest-day .focus-card {
   display: none;
 }
@@ -3684,17 +2965,6 @@ body.rest-day .focus-card {
   filter: grayscale(1);
 }
 
-/* A day inside a challenge window reads as owned, not merely unavailable. */
-.rest-toggle.is-challenge-locked {
-  border-color: rgba(167, 139, 250, 0.3);
-  background: rgba(139, 92, 246, 0.1);
-  color: #c4b5fd;
-}
-
-.rest-toggle.is-challenge-locked .rest-toggle-icon {
-  filter: none;
-}
-
 .rest-toggle-icon {
   font-size: 12px;
   line-height: 1;
@@ -3733,86 +3003,6 @@ body.rest-day .focus-card {
   background: rgba(167, 139, 250, 0.7);
 }
 
-.day-mark.is-rest {
-  background: rgba(167, 139, 250, 0.55);
-  box-shadow: 0 0 7px rgba(139, 92, 246, 0.35);
-}
-
-.track-card.is-rest {
-  border-color: rgba(167, 139, 250, 0.3);
-}
-
-.today-challenge-card.is-rest {
-  border-color: rgba(167, 139, 250, 0.32);
-}
-
-.today-challenge-card.is-rest .today-challenge-chip {
-  border-color: rgba(167, 139, 250, 0.34);
-  background: rgba(139, 92, 246, 0.14);
-  color: #ddd0ff;
-}
-
-/* A past date inside the window stays editable, just toned down. */
-.today-challenge-card.is-past {
-  border-color: rgba(168, 162, 180, 0.16);
-}
-
-.today-challenge-card.is-past:not(.is-done) .today-challenge-chip {
-  border-color: rgba(168, 162, 180, 0.22);
-  background: rgba(168, 162, 180, 0.08);
-  color: var(--muted);
-}
-
-.field-hint {
-  margin: 6px 0 0;
-  font-size: 10px;
-  line-height: 1.4;
-  color: var(--muted-dim);
-}
-
-.mode-toggle {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 7px;
-}
-
-.mode-option {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 10px 11px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: #0c0b10;
-  color: var(--muted);
-  text-align: start;
-  font: inherit;
-  cursor: pointer;
-  transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
-}
-
-.mode-option b {
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--ink-dim);
-}
-
-.mode-option span {
-  font-size: 9px;
-  line-height: 1.35;
-  color: var(--muted-dim);
-}
-
-.mode-option.is-active {
-  border-color: rgba(245, 201, 78, 0.5);
-  background: rgba(245, 201, 78, 0.08);
-  box-shadow: 0 0 0 2px rgba(245, 201, 78, 0.08);
-}
-
-.mode-option.is-active b {
-  color: var(--gold-bright);
-}
-
 
 /* =========================== IN-PAGE SUPERFOCUS ========================= */
 
@@ -3839,8 +3029,7 @@ body.superfocus .foot {
 
 /* Unchosen rows dim back but never blur: they have to stay readable enough
    to be tapped into focus. */
-.view.is-focusing .task-card.is-focus-dim,
-.view.is-focusing .today-challenge-card.is-focus-dim {
+.view.is-focusing .task-card.is-focus-dim {
   opacity: 0.3;
   filter: saturate(0.55) brightness(0.85);
   transition: opacity 0.3s var(--ease), filter 0.3s var(--ease);
@@ -3850,13 +3039,7 @@ body.superfocus .foot {
   opacity: 0.5;
 }
 
-.view.is-focusing .today-challenge-card.is-focus-target .mini-item.is-focus-dim {
-  opacity: 0.32;
-  filter: saturate(0.55);
-}
-
-.view.is-focusing .task-card.is-focus-target,
-.view.is-focusing .today-challenge-card.is-focus-target {
+.view.is-focusing .task-card.is-focus-target {
   opacity: 1;
   filter: none;
   border-color: rgba(245, 201, 78, 0.42);
@@ -3881,18 +3064,9 @@ body.superfocus .tabbar {
   body.superfocus .progress-card,
   body.superfocus .foot,
   .view.is-focusing .section-head,
-  .view.is-focusing .task-card.is-focus-dim,
-  .view.is-focusing .today-challenge-card.is-focus-dim {
+  .view.is-focusing .task-card.is-focus-dim {
     transition: none;
   }
-}
-
-/* The win badge follows the same green language as the checked circle. */
-.today-challenge-card.is-done .today-challenge-chip {
-  border-color: transparent;
-  background: linear-gradient(180deg, var(--green-bright), var(--green));
-  color: #04150b;
-  box-shadow: 0 0 14px rgba(34, 197, 94, 0.32);
 }
 
 /* ==========================================================================

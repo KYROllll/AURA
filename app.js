@@ -1,6 +1,6 @@
 /* ==========================================================================
    AURA // DAILY OS
-   Daily discipline, streaks, challenges and programs. Vanilla JS, no deps.
+   Daily discipline, automatic habits and streaks. Vanilla JS, no deps.
    Storage: localStorage "aura.daily.v3" (reads the old ARENA keys once)
    ========================================================================== */
 (function () {
@@ -12,17 +12,14 @@
   var MAX_TITLE = 80;
   var MAX_WHY = 120;
   var MAX_ITEMS = 12;
-  var MAX_PLAN_TEXT = 4000;
   var MAX_STREAK = 3650;
   var MIN_DAYS = 2;
   var MAX_DAYS = 90;
   var WON_AT = 67;
-  var ACCENTS = [
-    ['#8b5cf6', '#f5c94e'],
-    ['#f5c94e', '#ff9f1c'],
-    ['#ef7ac0', '#8b5cf6'],
-    ['#22c55e', '#00e676']
-  ];
+  /* Habits are entirely automatic: this many consecutive completed days
+     promotes an Ideal Day task, this many consecutive missed days pauses it. */
+  var HABIT_DAYS_TO_PROMOTE = 2;
+  var HABIT_DAYS_TO_PAUSE = 2;
 
   var CHECK_SVG =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" ' +
@@ -77,14 +74,11 @@
     nnList: document.getElementById('nnList'),
     nnEmpty: document.getElementById('nnEmpty'),
     nnCount: document.getElementById('nnCount'),
-    challengeTodaySection: document.getElementById('challengeTodaySection'),
-    challengeTodayList: document.getElementById('challengeTodayList'),
-    challengeTodayCount: document.getElementById('challengeTodayCount'),
+    nnPausedSection: document.getElementById('nnPausedSection'),
+    nnPausedList: document.getElementById('nnPausedList'),
     addBtn: document.getElementById('addBtn'),
-    addHabitBtn: document.getElementById('addHabitBtn'),
     editBtn: document.getElementById('editBtn'),
     viewToday: document.getElementById('viewToday'),
-    viewChallenges: document.getElementById('viewChallenges'),
     viewCalendar: document.getElementById('viewCalendar'),
     viewAccount: document.getElementById('viewAccount'),
     calPrev: document.getElementById('calPrev'),
@@ -98,10 +92,6 @@
     calRate: document.getElementById('calRate'),
     calWeekdays: document.getElementById('calWeekdays'),
     calGrid: document.getElementById('calGrid'),
-    challengeList: document.getElementById('challengeList'),
-    challengesEmpty: document.getElementById('challengesEmpty'),
-    addChallengeBtn: document.getElementById('addChallengeBtn'),
-    editChallenges: document.getElementById('editChallenges'),
     tabbar: document.getElementById('tabbar'),
     boot: document.getElementById('boot'),
     ptr: document.getElementById('ptr'),
@@ -129,17 +119,7 @@
     formError: document.getElementById('formError'),
     labelTitle: document.getElementById('labelTitle'),
     labelWhy: document.getElementById('labelWhy'),
-    labelItems: document.getElementById('labelItems'),
     taskExtras: document.getElementById('taskExtras'),
-    trackExtras: document.getElementById('trackExtras'),
-    trackDates: document.getElementById('trackDates'),
-    challengeModeField: document.getElementById('challengeModeField'),
-    challengeModeHint: document.getElementById('challengeModeHint'),
-    fieldDuration: document.getElementById('fieldDuration'),
-    fieldItems: document.getElementById('fieldItems'),
-    fieldStartDate: document.getElementById('fieldStartDate'),
-    fieldEndDate: document.getElementById('fieldEndDate'),
-    dateHint: document.getElementById('dateHint'),
     toast: document.getElementById('toast'),
     accessGate: document.getElementById('accessGate'),
     accessForm: document.getElementById('accessForm'),
@@ -241,10 +221,7 @@
     return new Date(now.getFullYear(), now.getMonth(), 1);
   })();
   var editMode = false;
-  var manageChallenges = false;
   var editingId = null;
-  var sheetMode = 'task';
-  var sheetChallengeMode = 'habit';
   var newRecurring = false;
   var toastTimer = 0;
 
@@ -778,10 +755,6 @@
     showAccessGate();
   }
 
-  /* Build cards remember whether their day plan is unfolded, so a repaint
-     never snaps an open plan shut. */
-  var openBuildCards = {};
-
   /* ------------------------------- helpers ------------------------------- */
 
   function uid() {
@@ -806,14 +779,6 @@
     var d = fromKey(key);
     d.setDate(d.getDate() + days);
     return keyOf(d);
-  }
-
-  function daysBetween(a, b) {
-    var A = fromKey(a);
-    var B = fromKey(b);
-    var utcA = Date.UTC(A.getFullYear(), A.getMonth(), A.getDate());
-    var utcB = Date.UTC(B.getFullYear(), B.getMonth(), B.getDate());
-    return Math.round((utcB - utcA) / 86400000);
   }
 
   function trimText(value, max) {
@@ -913,46 +878,6 @@
     ];
   }
 
-  function seedChallenges() {
-    var today = keyOf(new Date());
-    return [
-      {
-        id: uid(),
-        title: '7-Day No Sugar',
-        why: 'Reset the dopamine baseline and hold steady energy all week.',
-        duration: 7,
-        startDate: today,
-        endDate: shiftKey(today, 6),
-        mode: 'habit',
-        daily: [
-          { id: uid(), title: 'No added sugar' },
-          { id: uid(), title: '2L water' },
-          { id: uid(), title: '20 minute walk' }
-        ],
-        plan: [],
-        startedAt: null,
-        log: {}
-      },
-      {
-        id: uid(),
-        title: '14-Day Deep Work',
-        why: 'Two weeks of protected focus to prove you can ship without noise.',
-        duration: 14,
-        startDate: today,
-        endDate: shiftKey(today, 13),
-        mode: 'habit',
-        daily: [
-          { id: uid(), title: '90 min deep work' },
-          { id: uid(), title: 'Phone in another room' },
-          { id: uid(), title: 'Shutdown ritual at 18:00' }
-        ],
-        plan: [],
-        startedAt: null,
-        log: {}
-      }
-    ];
-  }
-
   function seedPrograms() {
     return [
       {
@@ -989,7 +914,6 @@
       tasks: seedTasks(),
       days: {},
       restDays: {},
-      challenges: seedChallenges(),
       programs: seedPrograms(),
       /* Legacy workout records from older builds are kept as-is, but AURA no
          longer has a workout surface; new accounts start with none. */
@@ -1018,6 +942,12 @@
       why: trimText(raw.why, MAX_WHY),
       time: normalizeTime(raw.time),
       recurring: recurring,
+      /* Habits are managed automatically: `habitActive` lets a missed habit
+         pause without being deleted, and `habitSince` keeps a brand-new habit
+         from being judged on days before it existed. */
+      habitActive: recurring ? raw.habitActive !== false : true,
+      habitSince: recurring ? validDateKey(raw.habitSince) : null,
+      autoHabit: !!raw.autoHabit,
       createdAt: Number(raw.createdAt) || Date.now(),
       date: recurring ? '' : date,
       key: trimText(raw.key, 80) || streakKeyFor(title),
@@ -1038,110 +968,12 @@
       why: trimText(raw.why, MAX_WHY),
       time: normalizeTime(raw.time),
       recurring: !!raw.recurring,
+      habitActive: raw.habitActive !== false,
+      autoHabit: !!raw.autoHabit,
       key: trimText(raw.key, 80) || streakKeyFor(title),
       programId: typeof raw.programId === 'string' ? raw.programId : '',
       programItem: trimText(raw.programItem, MAX_TITLE),
       programTitle: trimText(raw.programTitle, MAX_TITLE)
-    };
-  }
-
-  function normalizeDaily(raw) {
-    var out = [];
-    var seen = {};
-    if (!Array.isArray(raw)) return out;
-    for (var i = 0; i < raw.length && out.length < MAX_ITEMS; i++) {
-      var item = raw[i];
-      var title = trimText(typeof item === 'string' ? item : item && item.title, MAX_TITLE);
-      if (!title) continue;
-      var id = item && typeof item.id === 'string' && item.id ? item.id : uid();
-      if (seen[id]) id = uid();
-      seen[id] = true;
-      out.push({ id: id, title: title });
-    }
-    return out;
-  }
-
-  function normalizeChallenge(raw) {
-    if (!raw || typeof raw !== 'object') return null;
-    var title = trimText(raw.title, MAX_TITLE);
-    if (!title) return null;
-
-    var duration = clampDays(raw.duration);
-    var startedAt = validDateKey(raw.startedAt);
-    var startDate = validDateKey(raw.startDate) || startedAt || keyOf(new Date());
-    var endDate = validDateKey(raw.endDate);
-
-    /* An explicit start-to-end range wins: the length follows the dates. */
-    if (endDate && endDate > startDate) {
-      duration = clampDays(daysBetween(startDate, endDate) + 1);
-    }
-    endDate = shiftKey(startDate, duration - 1);
-
-    var daily = normalizeDaily(raw.daily);
-    var seen = {};
-    daily.forEach(function (item) { seen[item.id] = true; });
-
-    /* Build mode keeps one slot per day. Every slot owns its own items, so a
-       day is judged by that day's milestone, not by a shared checklist. */
-    var mode = raw.mode === 'build' ? 'build' : 'habit';
-    var plan = [];
-    if (mode === 'build') {
-      var rawPlan = Array.isArray(raw.plan) ? raw.plan : [];
-      for (var i = 0; i < duration; i += 1) {
-        var slot = rawPlan[i];
-        var rawItems = slot && Array.isArray(slot.items)
-          ? slot.items
-          : (Array.isArray(slot) ? slot : []);
-        var items = [];
-        for (var j = 0; j < rawItems.length && items.length < MAX_ITEMS; j += 1) {
-          var entry = rawItems[j];
-          var text = trimText(typeof entry === 'string' ? entry : entry && entry.title, MAX_TITLE);
-          if (!text) continue;
-          var itemId = entry && typeof entry.id === 'string' && entry.id ? entry.id : uid();
-          if (seen[itemId]) itemId = uid();
-          seen[itemId] = true;
-          items.push({ id: itemId, title: text });
-        }
-        if (!items.length) {
-          var fallbackId = uid();
-          seen[fallbackId] = true;
-          items.push({ id: fallbackId, title: 'Day ' + (i + 1) + ' milestone' });
-        }
-        plan.push({ items: items });
-      }
-    }
-
-    var log = {};
-    if (raw.log && typeof raw.log === 'object') {
-      Object.keys(raw.log).forEach(function (key) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
-        var list = raw.log[key];
-        if (!Array.isArray(list)) return;
-        var ids = [];
-        list.forEach(function (id) {
-          if (typeof id === 'string' && seen[id] && ids.indexOf(id) === -1) ids.push(id);
-        });
-        if (ids.length) log[key] = ids;
-      });
-    }
-
-    return {
-      id: typeof raw.id === 'string' && raw.id ? raw.id : uid(),
-      title: title,
-      why: trimText(raw.why, MAX_WHY),
-      mode: mode,
-      duration: duration,
-      startDate: startDate,
-      endDate: endDate,
-      daily: daily,
-      plan: plan,
-      /* The raw day plan is kept verbatim so reopening the sheet shows the
-         text that was typed, not a rebuilt "Day N" outline. */
-      planText: mode === 'build' && typeof raw.planText === 'string'
-        ? raw.planText.replace(/\r\n?/g, '\n').slice(0, MAX_PLAN_TEXT)
-        : '',
-      startedAt: startedAt,
-      log: log
     };
   }
 
@@ -1178,16 +1010,6 @@
       seen[task.id] = true;
       tasks.push(task);
     });
-
-    var challenges = [];
-    if (Array.isArray(raw.challenges)) {
-      raw.challenges.forEach(function (item) {
-        var ch = normalizeChallenge(item);
-        if (ch) challenges.push(ch);
-      });
-    } else {
-      challenges = seedChallenges();
-    }
 
     var programs = [];
     if (Array.isArray(raw.programs)) {
@@ -1269,6 +1091,8 @@
             why: task.why,
             time: task.time,
             recurring: !!task.recurring,
+            habitActive: task.habitActive !== false,
+            autoHabit: !!task.autoHabit,
             key: taskKey(task),
             programId: task.programId,
             programItem: task.programItem,
@@ -1307,14 +1131,14 @@
 
     return {
       v: 3,
-      /* Older builds stored a Programs/Workouts tab; both now live on Today. */
-      view: raw.view === 'challenges' || raw.view === 'calendar' || raw.view === 'account'
+      /* A view saved by a retired tab (programs, workouts, challenges) lands
+         back on Today instead of opening a screen that no longer exists. */
+      view: raw.view === 'calendar' || raw.view === 'account'
         ? raw.view
         : 'today',
       tasks: tasks,
       days: days,
       restDays: restDays,
-      challenges: challenges,
       programs: programs,
       workouts: workouts,
       focus: {
@@ -1870,14 +1694,12 @@
     var sameTasks = JSON.stringify(stored.tasks) === JSON.stringify(state.tasks);
     var sameRest = JSON.stringify(stored.restDays) === JSON.stringify(state.restDays);
     var sameFocus = JSON.stringify(stored.focus) === JSON.stringify(state.focus);
-    var sameChallenges = JSON.stringify(stored.challenges) === JSON.stringify(state.challenges);
     var samePrograms = JSON.stringify(stored.programs) === JSON.stringify(state.programs);
-    if (sameDays && sameTasks && sameRest && sameFocus && sameChallenges && samePrograms) return;
+    if (sameDays && sameTasks && sameRest && sameFocus && samePrograms) return;
     state.tasks = stored.tasks;
     state.days = stored.days;
     state.restDays = stored.restDays;
     state.focus = stored.focus;
-    state.challenges = stored.challenges;
     state.programs = stored.programs;
     renderAll();
   }
@@ -1925,6 +1747,8 @@
       why: task.why,
       time: task.time,
       recurring: !!task.recurring,
+      habitActive: task.habitActive !== false,
+      autoHabit: !!task.autoHabit,
       key: taskKey(task),
       programId: task.programId || '',
       programItem: task.programItem || '',
@@ -1965,9 +1789,12 @@
   }
 
   /* Legacy program items still belong to their day record, but Today no longer
-     renders a Program Routine block, so they stay out of the live score. */
+     renders a Program Routine block, so they stay out of the live score. A
+     paused habit is visible but does not drag the day down. */
   function scoreTasksOn(key) {
-    return activeTasksOn(key).filter(function (task) { return !task.programId; });
+    return activeTasksOn(key).filter(function (task) {
+      return !task.programId && task.habitActive !== false;
+    });
   }
 
   function doneCount(key) {
@@ -2045,6 +1872,102 @@
       cursor = shiftKey(cursor, -1);
     }
     return n;
+  }
+
+  /* --------------------------- automatic habits --------------------------- */
+
+  /* The first day a habit can be judged on. A task created today must never
+     be retired for days before it existed, and a promoted task starts on the
+     first completed day of the run that earned it. */
+  function habitStartKey(task) {
+    if (task.habitSince && validDateKey(task.habitSince)) return task.habitSince;
+    var created = Number(task.createdAt);
+    return created ? keyOf(new Date(created)) : '';
+  }
+
+  /* Consecutive completed non-rest days ending at endKey, capped at limit.
+     Rest days freeze the run instead of breaking it. */
+  function doneRunEnding(task, endKey, limit) {
+    var run = 0;
+    var cursor = endKey;
+    for (var guard = 0; guard < MAX_STREAK && run < limit; guard += 1) {
+      if (isRestDay(cursor)) {
+        cursor = shiftKey(cursor, -1);
+        continue;
+      }
+      if (!taskDoneOn(task, cursor)) break;
+      run += 1;
+      cursor = shiftKey(cursor, -1);
+    }
+    return run;
+  }
+
+  /* Consecutive missed non-rest days ending at endKey, capped at limit. A
+     completion ends the run, a rest day freezes it (the same way recovery
+     freezes a streak), and days before the habit began are ignored. */
+  function missedRunEnding(task, endKey, limit) {
+    var run = 0;
+    var start = habitStartKey(task);
+    var cursor = endKey;
+    for (var guard = 0; guard < MAX_STREAK && run < limit; guard += 1) {
+      if (isRestDay(cursor)) break;
+      if (start && cursor < start) break;
+      if (taskDoneOn(task, cursor)) break;
+      run += 1;
+      cursor = shiftKey(cursor, -1);
+    }
+    return run;
+  }
+
+  /* Habits need no manual add button. A task completed on consecutive Ideal
+     Days is promoted automatically; a habit that misses consecutive days is
+     paused (not deleted) and returns the moment it is completed again. This
+     runs before every paint, so the logic is the same offline, after a reload
+     and after a cloud snapshot lands. */
+  function evaluateHabits() {
+    /* A rest day freezes streaks and check-offs alike, so habit automation
+       holds still too instead of retiring something during recovery. */
+    if (isRestDay(todayKey)) return false;
+
+    var changed = false;
+    var yesterday = shiftKey(todayKey, -1);
+
+    state.tasks.forEach(function (task) {
+      if (task.programId) return;
+
+      if (!task.recurring) {
+        if (!taskActiveOn(task, todayKey)) return;
+        if (doneRunEnding(task, todayKey, HABIT_DAYS_TO_PROMOTE) < HABIT_DAYS_TO_PROMOTE) return;
+        task.recurring = true;
+        task.date = '';
+        task.habitActive = true;
+        task.autoHabit = true;
+        task.habitSince = shiftKey(todayKey, -(HABIT_DAYS_TO_PROMOTE - 1));
+        changed = true;
+        return;
+      }
+
+      if (task.habitActive === false) {
+        /* Ticking a paused habit anywhere in the latest days revives it, so
+           the user can always bring a habit back without a separate add. */
+        if (taskDoneOn(task, todayKey) || taskDoneOn(task, yesterday)) {
+          task.habitActive = true;
+          changed = true;
+        }
+        return;
+      }
+
+      /* A completion today means the habit is back in play: historical misses
+         must not pause it a moment after the user returned. */
+      if (taskDoneOn(task, todayKey)) return;
+
+      if (missedRunEnding(task, yesterday, HABIT_DAYS_TO_PAUSE) >= HABIT_DAYS_TO_PAUSE) {
+        task.habitActive = false;
+        changed = true;
+      }
+    });
+
+    return changed;
   }
 
   /* The run a card can show, and only while that exact instance is ticked on
@@ -2299,89 +2222,24 @@
     }
   }
 
-  /* Challenges run by their own dates, and every daily action is part of the
-     same day score while the window is open. */
-  function challengeActiveOn(ch, key) {
-    if (!ch || !ch.startDate || !ch.endDate) return false;
-    return key >= ch.startDate && key <= ch.endDate;
-  }
-
-  function challengesOn(key) {
-    return state.challenges.filter(function (ch) { return challengeActiveOn(ch, key); });
-  }
-
   /* A rest day is intentional recovery: no WIN, no LOSS, and it never breaks
      a streak or enters a win rate. */
   function isRestDay(key) {
     return !!(state.restDays && state.restDays[key]);
   }
 
-  function challengeMode(ch) {
-    return ch && ch.mode === 'build' ? 'build' : 'habit';
-  }
-
-  /* Habit mode repeats one checklist every day. Build mode gives every date
-     its own slot, so only that day's milestone counts. */
-  function challengeItemsFor(ch, key) {
-    if (!ch || !challengeActiveOn(ch, key)) return [];
-    if (challengeMode(ch) === 'habit') return ch.daily || [];
-    var index = ch.startDate ? daysBetween(ch.startDate, key) : -1;
-    if (index < 0 || index >= ch.duration) return [];
-    var slot = ch.plan && ch.plan[index];
-    return slot && Array.isArray(slot.items) ? slot.items : [];
-  }
-
-  function challengeDayComplete(ch, key) {
-    var items = challengeItemsFor(ch, key);
-    if (!items.length) return false;
-    var log = (ch.log && ch.log[key]) || [];
-    for (var i = 0; i < items.length; i += 1) {
-      if (log.indexOf(items[i].id) === -1) return false;
-    }
-    return true;
-  }
-
-  function challengeRestCount(ch) {
-    var n = 0;
-    for (var i = 0; i < ch.duration; i += 1) {
-      if (isRestDay(shiftKey(ch.startDate, i))) n += 1;
-    }
-    return n;
-  }
-
-  function challengeActiveDays(ch) {
-    return Math.max(1, ch.duration - challengeRestCount(ch));
-  }
-
-  function challengeDayStats(key) {
-    var total = 0;
-    var done = 0;
-    challengesOn(key).forEach(function (ch) {
-      var log = (ch.log && ch.log[key]) || [];
-      challengeItemsFor(ch, key).forEach(function (item) {
-        total += 1;
-        if (log.indexOf(item.id) !== -1) done += 1;
-      });
-    });
-    return { total: total, done: done };
-  }
-
   /* One verdict for a day, shared by the scale, the week strip and the monthly
      calendar, so all three always agree on WIN vs LOSS. */
   function dayResult(key) {
-    var taskTotal = scoreTasksOn(key).length;
-    var taskDone = doneCount(key);
-    var challenge = challengeDayStats(key);
-    var total = taskTotal + challenge.total;
-    var done = taskDone + challenge.done;
+    var total = scoreTasksOn(key).length;
+    var done = doneCount(key);
     var pct = total ? Math.round((done / total) * 100) : 0;
     var rest = isRestDay(key);
     return {
       total: total,
       done: done,
       pct: pct,
-      tasks: { total: taskTotal, done: taskDone },
-      challenge: challenge,
+      tasks: { total: total, done: done },
       rest: rest,
       /* No items at all is not a failure: the day simply carries no score. */
       empty: total === 0,
@@ -2483,20 +2341,14 @@
 
     if (els.restToggle) {
       /* Recovery is a starting choice, never a retreat: once a single action
-         is ticked the day is in play. A challenge day is in play from the
-         start, so Rest Day stays locked across its whole window. */
-      var challengeHold = challengesOn(selectedKey).length > 0;
-      var restLocked = !rest && (done > 0 || challengeHold);
-      var restReason = challengeHold && done === 0
-        ? 'Rest Day is locked on an active challenge day'
-        : 'Rest Day is locked once progress starts';
+         is ticked the day is in play. */
+      var restLocked = !rest && done > 0;
       els.restToggle.classList.toggle('is-on', rest);
       els.restToggle.classList.toggle('is-locked', restLocked);
-      els.restToggle.classList.toggle('is-challenge-locked', restLocked && challengeHold);
       els.restToggle.setAttribute('aria-pressed', rest ? 'true' : 'false');
       els.restToggle.setAttribute('aria-disabled', restLocked ? 'true' : 'false');
       els.restToggle.title = restLocked
-        ? restReason
+        ? 'Rest Day is locked once progress starts'
         : rest ? 'Turn this rest day off' : 'Mark this day as recovery';
       if (els.restToggleText) {
         els.restToggleText.textContent = rest
@@ -2561,6 +2413,7 @@
     }
     if (done) li.classList.add('is-done');
     if (isProgram) li.classList.add('is-program');
+    if (task.recurring && task.habitActive === false) li.classList.add('is-dormant');
     if (flash && flash === task.id) li.classList.add('just-done');
 
     var check = document.createElement('button');
@@ -2622,6 +2475,12 @@
       top.appendChild(tag);
     }
 
+    if (task.recurring && task.habitActive === false) {
+      var pausedTag = makeEl('span', 'task-paused', 'PAUSED');
+      pausedTag.setAttribute('title', 'Missed two days · complete it to bring it back');
+      top.appendChild(pausedTag);
+    }
+
     var title = makeEl('span', 'task-title', task.title);
     title.dir = 'auto';
     top.appendChild(title);
@@ -2679,11 +2538,7 @@
   /* Rest is a strict state on Today: the day's lists are concealed behind a
      quiet moon panel, so there is no list — and no check-off — to work with. */
   function pausedItemCount(key) {
-    var n = scoreTasksOn(key).length;
-    challengesOn(key).forEach(function (ch) {
-      n += challengeItemsFor(ch, key).length;
-    });
-    return n;
+    return activeTasksOn(key).filter(function (task) { return !task.programId; }).length;
   }
 
   function renderRestState() {
@@ -2702,137 +2557,12 @@
     }
   }
 
-  function renderTodayChallenges() {
-    /* Follow the selected date, not only today: stepping back onto a date a
-       challenge has already closed over keeps that day's actions, ticks and
-       the challenge's verdict on screen instead of going blank. */
-    var dayKey = selectedKey;
-    var past = dayKey < todayKey;
-
-    var list = challengesOn(dayKey);
-    els.challengeTodayList.textContent = '';
-    if (!list.length) {
-      els.challengeTodaySection.hidden = true;
-      return;
-    }
-    els.challengeTodaySection.hidden = false;
-
-    var rest = isRestDay(dayKey);
-    var total = 0;
-    var doneTotal = 0;
-    list.forEach(function (ch) {
-      var log = ch.log[dayKey] || [];
-      var items = challengeItemsFor(ch, dayKey);
-      total += items.length;
-      doneTotal += items.filter(function (item) {
-        return log.indexOf(item.id) !== -1;
-      }).length;
-    });
-    els.challengeTodayCount.textContent = doneTotal + ' of ' + total +
-      ' actions · ' + list.length + (past ? ' on this day' : ' running') +
-      (rest ? ' · rest day' : '');
-
-    list.forEach(function (ch) {
-      var st = challengeStatus(ch);
-      var log = ch.log[dayKey] || [];
-      var items = challengeItemsFor(ch, dayKey);
-      var done = items.filter(function (item) {
-        return log.indexOf(item.id) !== -1;
-      }).length;
-      /* A rest day is never a fake win, even with every box ticked. */
-      var complete = !rest && done === items.length && items.length > 0;
-      var build = challengeMode(ch) === 'build';
-      var dayNo = daysBetween(ch.startDate, dayKey) + 1;
-      var focusTargets = focusTargetsToday();
-      var cardFocus = items.some(function (item) {
-        return focusTargets.indexOf('challenge:' + ch.id + ':' + item.id) !== -1;
-      });
-
-      /* The whole header follows the title's direction, so a Hebrew title
-         starts at the right edge and the win chip moves to the left. */
-      var dir = textDir(ch.title);
-      var card = makeEl('article', 'today-challenge-card' +
-        (complete ? ' is-done' : '') + (rest ? ' is-rest' : '') +
-        (past ? ' is-past' : ''));
-      card.dir = dir;
-      if (superfocusOn()) {
-        card.classList.add(cardFocus ? 'is-focus-target' : 'is-focus-dim');
-      }
-      var head = makeEl('div', 'today-challenge-head');
-      head.dir = dir;
-      var wrap = makeEl('div', 'today-challenge-copy');
-      var title = makeEl('h3', 'today-challenge-name', ch.title);
-      title.dir = 'auto';
-      wrap.appendChild(title);
-
-      /* A closed window states its verdict here too, so the date still reads
-         as part of the challenge the Challenges tab judged. */
-      var verdictNote = st.verdict
-        ? ' · challenge ' + (st.verdict === 'win' ? 'won' : 'lost')
-        : '';
-      var metaText = rest
-        ? 'Rest day · streak frozen'
-        : 'Day ' + dayNo + ' of ' + ch.duration +
-          ' · ' + done + ' of ' + items.length + verdictNote;
-      var meta = makeEl('p', 'today-challenge-meta', metaText);
-      meta.dir = dir;
-      wrap.appendChild(meta);
-      head.appendChild(wrap);
-      var chip = makeEl('span', 'today-challenge-chip',
-        rest ? 'REST DAY'
-          : !items.length ? 'NO ACTIONS'
-            : complete ? '✓ WON'
-              : past ? 'DAY LOST' : st.won + ' WINS');
-      /* Keep “0 WINS” in reading order inside a right-to-left header. */
-      chip.dir = 'ltr';
-      head.appendChild(chip);
-      card.appendChild(head);
-
-      var listEl = makeEl('ul', 'mini-list today-challenge-items');
-      items.forEach(function (item) {
-        var ticked = log.indexOf(item.id) !== -1;
-        var li = makeEl('li', 'mini-item' + (ticked ? ' is-done' : ''));
-        var focusId = 'challenge:' + ch.id + ':' + item.id;
-        li.dataset.focusId = focusId;
-        if (superfocusOn()) {
-          li.classList.add(focusTargets.indexOf(focusId) !== -1
-            ? 'is-focus-target' : 'is-focus-dim');
-        }
-        /* Every row in the card follows the challenge direction, so the
-           check controls stay on one side even with mixed-language items. */
-        li.dir = dir;
-        var text = makeEl('span', 'mini-text', item.title);
-        text.dir = 'auto';
-
-        var btn = makeEl('button', 'mini-check');
-        btn.type = 'button';
-        btn.setAttribute('role', 'checkbox');
-        btn.setAttribute('aria-checked', ticked ? 'true' : 'false');
-        btn.setAttribute('aria-label', (ticked ? 'Undo: ' : 'Complete: ') + item.title);
-        btn.innerHTML = CHECK_SVG;
-        btn.addEventListener('click', function (event) {
-          event.stopPropagation();
-          toggleChallengeItem(ch, item.id, dayKey);
-        });
-        /* While Superfocus is on, the row itself is the focus switch. */
-        li.addEventListener('click', function () {
-          if (superfocusOn()) toggleFocusTarget(focusId);
-        });
-        li.appendChild(btn);
-        li.appendChild(text);
-        listEl.appendChild(li);
-      });
-      card.appendChild(listEl);
-      els.challengeTodayList.appendChild(card);
-    });
-  }
-
   function fillList(listEl, items, emptyEl, flash) {
     listEl.textContent = '';
     items.forEach(function (task) {
       listEl.appendChild(buildCard(task, flash));
     });
-    emptyEl.hidden = items.length > 0;
+    if (emptyEl) emptyEl.hidden = items.length > 0;
   }
 
   function renderLists(flash) {
@@ -2842,406 +2572,30 @@
     var items = dayItems(selectedKey);
     var plan = items.filter(function (t) { return !t.recurring && !t.programId; });
     var habits = items.filter(function (t) { return t.recurring && !t.programId; });
+    var activeHabits = habits.filter(function (t) { return t.habitActive !== false; });
+    var pausedHabits = habits.filter(function (t) { return t.habitActive === false; });
 
     fillList(els.planList, plan, els.planEmpty, flash);
-    fillList(els.nnList, habits, els.nnEmpty, flash);
+    fillList(els.nnList, activeHabits, els.nnEmpty, flash);
+    fillList(els.nnPausedList, pausedHabits, null, flash);
 
-    function countLabel(items, noun) {
-      var done = items.filter(function (t) { return isDone(t.id, selectedKey); }).length;
-      return items.length + ' ' + noun + (items.length === 1 ? '' : 's') +
-        (items.length ? ' · ' + done + ' done' : '');
+    /* With paused habits on screen, the paused block itself explains the empty
+       active list, so the “no habits yet” copy would only confuse. */
+    if (els.nnEmpty) els.nnEmpty.hidden = activeHabits.length > 0 || pausedHabits.length > 0;
+    if (els.nnPausedSection) els.nnPausedSection.hidden = pausedHabits.length === 0;
+
+    function countLabel(list, noun) {
+      var done = list.filter(function (t) { return isDone(t.id, selectedKey); }).length;
+      return list.length + ' ' + noun + (list.length === 1 ? '' : 's') +
+        (list.length ? ' · ' + done + ' done' : '');
     }
+
+    var nnLabel = countLabel(activeHabits, 'habit');
+    if (pausedHabits.length) nnLabel += ' · ' + pausedHabits.length + ' paused';
 
     els.planCount.textContent = countLabel(plan, 'task');
-    els.nnCount.textContent = countLabel(habits, 'habit');
+    els.nnCount.textContent = nnLabel;
   }
-  /* ------------------------------ challenges ----------------------------- */
-
-  function challengeWonDays(ch) {
-    if (!ch.startDate) return 0;
-    var n = 0;
-    for (var i = 0; i < ch.duration; i += 1) {
-      var key = shiftKey(ch.startDate, i);
-      if (key > todayKey) break;
-      /* Rest days are skipped: they neither add a win nor break the run. */
-      if (isRestDay(key)) continue;
-      if (challengeDayComplete(ch, key)) n += 1;
-    }
-    return n;
-  }
-
-  /* The same 67% standard the day scale uses, scaled to the challenge's
-     active days: rest days are removed from both sides of the ratio. */
-  function challengeThreshold(ch) {
-    return Math.max(1, Math.ceil(challengeActiveDays(ch) * WON_AT / 100));
-  }
-
-  /* A challenge runs by its dates alone — no start button to forget. */
-  function challengeStatus(ch) {
-    var won = challengeWonDays(ch);
-    var activeDays = challengeActiveDays(ch);
-    var threshold = challengeThreshold(ch);
-
-    /* The card's bar measures time, not wins: it walks the window's own days
-       so the last day fills it, whether or not the challenge was won. */
-    var elapsedDays = todayKey < ch.startDate
-      ? 0
-      : daysBetween(ch.startDate, todayKey > ch.endDate ? ch.endDate : todayKey) + 1;
-    var elapsed = Math.max(0, Math.min(100,
-      Math.round((elapsedDays / ch.duration) * 100)));
-
-    if (todayKey < ch.startDate) {
-      return {
-        kind: 'scheduled', label: 'Starts ' + shortDate(ch.startDate),
-        day: 0, won: 0, pct: 0, elapsed: elapsed,
-        threshold: threshold, activeDays: activeDays
-      };
-    }
-    if (todayKey > ch.endDate) {
-      var verdict = won >= threshold ? 'win' : 'loss';
-      return {
-        kind: 'over', label: verdict === 'win' ? 'Win' : 'Loss', day: ch.duration,
-        won: won, pct: 100, elapsed: 100,
-        threshold: threshold, verdict: verdict, activeDays: activeDays
-      };
-    }
-    if (won >= activeDays) {
-      return {
-        kind: 'won', label: 'Win', day: ch.duration, won: won, pct: 100,
-        elapsed: elapsed, threshold: threshold, verdict: 'win',
-        activeDays: activeDays
-      };
-    }
-    var raw = daysBetween(ch.startDate, todayKey) + 1;
-    return {
-      kind: 'live', label: 'Day ' + raw + ' / ' + ch.duration, day: raw, won: won,
-      pct: Math.round((won / activeDays) * 100), elapsed: elapsed,
-      threshold: threshold, activeDays: activeDays
-    };
-  }
-
-  function deleteButton(label, handler) {
-    var btn = makeEl('button', 'track-del');
-    btn.type = 'button';
-    btn.setAttribute('aria-label', label);
-    btn.innerHTML = X_SVG;
-    btn.addEventListener('click', handler);
-    return btn;
-  }
-
-  function editButton(label, handler) {
-    var btn = makeEl('button', 'track-edit');
-    btn.type = 'button';
-    btn.setAttribute('aria-label', label);
-    btn.innerHTML = EDIT_SVG;
-    btn.addEventListener('click', handler);
-    return btn;
-  }
-
-  function removeChallenge(ch) {
-    state.challenges = state.challenges.filter(function (item) { return item.id !== ch.id; });
-    save();
-    renderAll();
-    toast('✓ Challenge deleted');
-  }
-
-  /* Active tracks own the top of the tab: live ones first, then the ones
-     still to start, then everything already closed. */
-  function challengeRank(st) {
-    if (st.kind === 'live' || st.kind === 'won') return 0;
-    if (st.kind === 'scheduled') return 1;
-    return 2;
-  }
-
-  function renderChallenges() {
-    els.challengeList.textContent = '';
-    els.challengeList.classList.toggle('is-managing', manageChallenges);
-
-    /* Sorted copy: the stored order is left alone, so live sync never rewrites
-       the challenge list just to put it on screen. Each card keeps the accent
-       of its stored position, so reordering never repaints its color. */
-    var ordered = state.challenges.map(function (ch, index) {
-      return { ch: ch, index: index, st: challengeStatus(ch) };
-    }).sort(function (a, b) {
-      return challengeRank(a.st) - challengeRank(b.st) || a.index - b.index;
-    });
-
-    ordered.forEach(function (entry) {
-      var ch = entry.ch;
-      var index = entry.index;
-      var st = entry.st;
-      var todayRest = isRestDay(todayKey);
-      var build = challengeMode(ch) === 'build';
-      var todayItems = challengeItemsFor(ch, todayKey);
-      var todayIndex = daysBetween(ch.startDate, todayKey);
-      var accent = ACCENTS[index % ACCENTS.length];
-      var card = makeEl('article', 'track-card' +
-        (st.verdict === 'win' ? ' is-won' : '') +
-        (st.verdict === 'loss' ? ' is-loss' : '') +
-        (st.kind === 'scheduled' ? ' is-scheduled' : '') +
-        (todayRest && st.kind === 'live' ? ' is-rest' : ''));
-      card.style.setProperty('--track-a', accent[0]);
-      card.style.setProperty('--track-b', accent[1]);
-
-      var top = makeEl('div', 'track-top');
-      top.dir = textDir(ch.title);
-      var wrap = makeEl('div', 'track-title-wrap');
-      wrap.dir = 'auto';
-      var heading = makeEl('h3', 'track-title', ch.title);
-      heading.dir = 'auto';
-      wrap.appendChild(heading);
-      if (ch.why) {
-        var why = makeEl('p', 'track-why', ch.why);
-        why.dir = 'auto';
-        wrap.appendChild(why);
-      }
-      top.appendChild(wrap);
-      var statusKind = todayRest && st.kind === 'live'
-        ? 'rest'
-        : st.verdict === 'win' ? 'win' : st.verdict === 'loss' ? 'loss' : st.kind;
-      var statusLabel = todayRest && st.kind === 'live'
-        ? 'Rest day'
-        : st.verdict === 'win' ? 'WIN'
-          : st.verdict === 'loss' ? 'LOSS'
-            : st.kind === 'live' ? 'Active' : st.label;
-      var statusEl = makeEl('span', 'track-status is-' + statusKind, statusLabel);
-      statusEl.dir = 'auto';
-      top.appendChild(statusEl);
-      card.appendChild(top);
-
-      /* One quiet line states the window, start to finish. */
-      var dates = makeEl('div', 'track-dates');
-      dates.dir = 'ltr';
-      dates.appendChild(makeEl('span', 'track-date', shortDate(ch.startDate)));
-      dates.appendChild(makeEl('span', 'track-date-sep', '→'));
-      dates.appendChild(makeEl('span', 'track-date', shortDate(ch.endDate)));
-      dates.appendChild(makeEl('span', 'track-dates-len', ch.duration + ' days'));
-      card.appendChild(dates);
-
-      var meter = makeEl('div', 'track-meter');
-      var fill = makeEl('span');
-      fill.style.width = st.elapsed + '%';
-      meter.appendChild(fill);
-      card.appendChild(meter);
-
-      var meta = makeEl('div', 'track-meta');
-      meta.dir = 'ltr';
-      meta.appendChild(makeEl('span', null,
-        st.kind === 'scheduled'
-          ? 'Need ' + st.threshold + ' active days'
-          : 'Day ' + st.day + ' of ' + ch.duration));
-      if (st.kind !== 'scheduled') {
-        var wins = makeEl('span');
-        wins.appendChild(makeEl('b', null, String(st.won)));
-        wins.appendChild(document.createTextNode(
-          ' / ' + st.activeDays + ' won' +
-          (st.kind === 'live' ? ' · need ' + st.threshold : '')));
-        meta.appendChild(wins);
-      }
-      card.appendChild(meta);
-
-      if (ch.startDate) {
-        var daysRow = makeEl('div', 'track-days');
-        daysRow.setAttribute('aria-hidden', 'true');
-        for (var i = 0; i < ch.duration; i++) {
-          var mark = makeEl('span', 'day-mark');
-          var key = shiftKey(ch.startDate, i);
-          if (key <= todayKey && isRestDay(key)) {
-            mark.classList.add('is-rest');
-            daysRow.appendChild(mark);
-            continue;
-          }
-          var complete = key <= todayKey && challengeDayComplete(ch, key);
-          if (complete) mark.classList.add('is-won');
-          else if (i === todayIndex) mark.classList.add('is-today');
-          else if (key < todayKey) mark.classList.add('is-missed');
-          daysRow.appendChild(mark);
-        }
-        card.appendChild(daysRow);
-      }
-
-      /* A build track can unfold every day's milestones right on the card,
-         and fold them away again on the same tap. */
-      if (build && ch.plan) {
-        var planOpen = !!openBuildCards[ch.id];
-        var planToggle = makeEl('button', 'track-expand' + (planOpen ? ' is-open' : ''));
-        planToggle.type = 'button';
-        planToggle.setAttribute('aria-expanded', planOpen ? 'true' : 'false');
-        planToggle.setAttribute('aria-controls', 'trackPlan-' + ch.id);
-        var planToggleText = makeEl('span', 'track-expand-text',
-          planOpen ? 'Hide the day plan' : 'Show all ' + ch.duration + ' days');
-        planToggle.appendChild(planToggleText);
-        var planChev = makeEl('span', 'track-expand-chev');
-        planChev.setAttribute('aria-hidden', 'true');
-        planChev.innerHTML =
-          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
-          'stroke-linecap="round" stroke-linejoin="round"><path d="m6 9.5 6 6 6-6"/></svg>';
-        planToggle.appendChild(planChev);
-
-        var planWrap = makeEl('div', 'track-plan' + (planOpen ? ' is-open' : ''));
-        planWrap.id = 'trackPlan-' + ch.id;
-        var planInner = makeEl('div', 'track-plan-inner');
-        var planList = makeEl('ol', 'track-plan-days');
-        for (var slotIndex = 0; slotIndex < ch.duration; slotIndex += 1) {
-          var slotKey = shiftKey(ch.startDate, slotIndex);
-          var slotRest = isRestDay(slotKey);
-          var slotRow = makeEl('li', 'track-plan-day' +
-            (slotKey === todayKey ? ' is-today' : '') +
-            (slotRest ? ' is-rest' : ''));
-          var slotHead = makeEl('div', 'track-plan-head');
-          slotHead.dir = 'ltr';
-          slotHead.appendChild(makeEl('b', 'track-plan-dayno', 'Day ' + (slotIndex + 1)));
-          slotHead.appendChild(makeEl('span', 'track-plan-date', shortDate(slotKey)));
-          if (slotRest) {
-            slotHead.appendChild(makeEl('span', 'track-plan-tag is-rest', 'rest'));
-          } else if (slotKey <= todayKey && challengeDayComplete(ch, slotKey)) {
-            slotHead.appendChild(makeEl('span', 'track-plan-tag is-won', 'won'));
-          }
-          slotRow.appendChild(slotHead);
-          /* Each day states which of its own tasks were ticked, so the
-             drawer reads as a record, not just a plan. */
-          var slotLog = slotKey <= todayKey ? (ch.log[slotKey] || []) : [];
-          challengeItemsFor(ch, slotKey).forEach(function (entry) {
-            var done = slotLog.indexOf(entry.id) !== -1;
-            var line = makeEl('p', 'track-plan-item' + (done ? ' is-done' : ''));
-            line.dir = 'auto';
-            var tick = makeEl('span', 'track-plan-tick', done ? '✓' : '');
-            tick.setAttribute('aria-hidden', 'true');
-            line.appendChild(tick);
-            var label = makeEl('span', 'track-plan-text', entry.title);
-            label.dir = 'auto';
-            line.appendChild(label);
-            slotRow.appendChild(line);
-          });
-          planList.appendChild(slotRow);
-        }
-        planInner.appendChild(planList);
-        planWrap.appendChild(planInner);
-
-        planToggle.addEventListener('click', function () {
-          var next = !planToggle.classList.contains('is-open');
-          planToggle.classList.toggle('is-open', next);
-          planToggle.setAttribute('aria-expanded', next ? 'true' : 'false');
-          planWrap.classList.toggle('is-open', next);
-          planToggleText.textContent = next
-            ? 'Hide the day plan'
-            : 'Show all ' + ch.duration + ' days';
-          if (next) openBuildCards[ch.id] = true;
-          else delete openBuildCards[ch.id];
-        });
-
-        card.appendChild(planToggle);
-        card.appendChild(planWrap);
-      }
-
-      if (st.kind === 'scheduled') {
-        var preview = makeEl('div', 'track-check');
-        preview.appendChild(makeEl('p', 'track-check-label',
-          build ? 'Day 1 milestone' : 'Daily actions'));
-        var previewList = makeEl('ul', 'mini-list');
-        var previewItems = build ? challengeItemsFor(ch, ch.startDate) : ch.daily;
-        /* Read-only here: no check circle. Ticking happens on Today. */
-        previewItems.forEach(function (item) {
-          var li = makeEl('li', 'mini-item');
-          li.dir = textDir(item.title);
-          var text = makeEl('span', 'mini-text', item.title);
-          text.dir = 'auto';
-          li.appendChild(text);
-          previewList.appendChild(li);
-        });
-        preview.appendChild(previewList);
-        card.appendChild(preview);
-      } else if (st.kind === 'live') {
-        var block = makeEl('div', 'track-check');
-        block.appendChild(makeEl('p', 'track-check-label',
-          todayRest
-            ? 'Rest day · streak frozen'
-            : build ? 'Today · milestone' : 'Today · daily actions'));
-        var listEl = makeEl('ul', 'mini-list');
-        var doneIds = ch.log[todayKey] || [];
-        /* Status only, never a control: the Challenges tab carries no check
-           circle at all. Today is the one place a daily action is ticked. */
-        todayItems.forEach(function (item) {
-          var done = doneIds.indexOf(item.id) !== -1;
-          var li = makeEl('li', 'mini-item' + (done ? ' is-done' : ''));
-          li.dir = textDir(item.title);
-          var text = makeEl('span', 'mini-text', item.title);
-          text.dir = 'auto';
-          li.appendChild(text);
-          listEl.appendChild(li);
-        });
-        block.appendChild(listEl);
-        card.appendChild(block);
-      }
-
-      var canRestart = st.kind === 'won' || st.kind === 'over';
-      if (canRestart || manageChallenges) {
-        var actions = makeEl('div', 'track-actions');
-        if (canRestart) {
-          var start = makeEl('button', 'track-btn is-primary', 'Run it again');
-          start.type = 'button';
-          start.addEventListener('click', function () {
-            ch.startDate = todayKey;
-            ch.endDate = shiftKey(todayKey, ch.duration - 1);
-            ch.startedAt = todayKey;
-            ch.log = {};
-            save();
-            renderAll();
-            toast('✓ Challenge restarted · day 1');
-          });
-          actions.appendChild(start);
-        }
-        if (manageChallenges) {
-          actions.appendChild(editButton('Configure ' + ch.title, function () {
-            openTrackSheet('challenge', ch);
-          }));
-          actions.appendChild(deleteButton('Delete ' + ch.title, function () {
-            askDelete('challenge', ch.title, function () { removeChallenge(ch); });
-          }));
-        }
-        card.appendChild(actions);
-      }
-
-      els.challengeList.appendChild(card);
-    });
-
-    els.challengesEmpty.hidden = state.challenges.length > 0;
-  }
-
-  function toggleChallengeItem(ch, itemId, dayKey) {
-    var key = dayKey || todayKey;
-    /* A rest day takes no ticks at all — not even an undo. */
-    if (isRestDay(key)) {
-      toast('Rest day · challenge check-offs are paused');
-      return;
-    }
-    if (!ch.log) ch.log = {};
-    var list = (ch.log[key] || []).slice();
-    var index = list.indexOf(itemId);
-    var adding = index === -1;
-
-    if (adding) list.push(itemId);
-    else list.splice(index, 1);
-
-    if (list.length) ch.log[key] = list;
-    else delete ch.log[key];
-
-    save();
-    renderAll();
-
-    if (!adding || key !== todayKey) return;
-
-    var all = challengeDayComplete(ch, todayKey);
-
-    if (challengeWonDays(ch) >= challengeActiveDays(ch)) {
-      toast('Challenge won — every active day cleared');
-    } else if (all) {
-      toast('Day ' + (daysBetween(ch.startDate, todayKey) + 1) + ' won');
-    } else {
-      vibrate(8);
-    }
-  }
-
   function linkedTaskFor(p, title) {
     var key = String(title || '').toLowerCase();
     for (var i = 0; i < state.tasks.length; i++) {
@@ -3283,7 +2637,7 @@
 
   /* ------------------------------ superfocus ----------------------------- */
 
-  /* Every task and challenge action on Today can be chosen for focus. */
+  /* Every task on Today can be chosen for focus. */
   function focusablesToday() {
     var out = [];
     dayItems(todayKey).forEach(function (task) {
@@ -3293,17 +2647,6 @@
         title: task.title,
         done: isDone(task.id, todayKey),
         kind: 'task'
-      });
-    });
-    challengesOn(todayKey).forEach(function (ch) {
-      var log = ch.log[todayKey] || [];
-      challengeItemsFor(ch, todayKey).forEach(function (item) {
-        out.push({
-          id: 'challenge:' + ch.id + ':' + item.id,
-          title: item.title,
-          done: log.indexOf(item.id) !== -1,
-          kind: 'challenge'
-        });
       });
     });
     return out;
@@ -3574,7 +2917,6 @@
 
   function applyView() {
     els.viewToday.hidden = view !== 'today';
-    els.viewChallenges.hidden = view !== 'challenges';
     els.viewCalendar.hidden = view !== 'calendar';
     if (els.viewAccount) els.viewAccount.hidden = view !== 'account';
 
@@ -3595,6 +2937,16 @@
     todayKey = nextToday;
     if (selectedKey > todayKey) selectedKey = todayKey;
 
+    /* Automatic habits settle before anything paints, so Ideal Day,
+       Non-Negotiables, the score and the Calendar all read the same state.
+       If this repaint came from adopting a cloud snapshot, mirror the settled
+       habits back up too; otherwise the row would keep disagreeing with the
+       deterministic local result on every read. */
+    if (evaluateHabits()) {
+      save();
+      if (cloud.applying && cloud.user) scheduleCloudSave();
+    }
+
     /* Superfocus owns the screen: edit affordances are never painted on it. */
     if (superfocusOn()) editMode = false;
 
@@ -3602,23 +2954,19 @@
     renderProgress();
     renderRestState();
     renderLists(flash);
-    renderTodayChallenges();
-    renderChallenges();
     renderCalendar();
     renderAccount();
 
     document.body.classList.toggle('editing', editMode);
     els.editBtn.classList.toggle('is-on', editMode);
     els.editBtn.setAttribute('aria-pressed', editMode ? 'true' : 'false');
-    els.editChallenges.classList.toggle('is-on', manageChallenges);
-    els.editChallenges.setAttribute('aria-pressed', manageChallenges ? 'true' : 'false');
 
     applyView();
     renderSuperfocus();
   }
 
   function setView(next) {
-    var target = next === 'challenges' || next === 'calendar' || next === 'account' ? next : 'today';
+    var target = next === 'calendar' || next === 'account' ? next : 'today';
     /* Superfocus is a committed state: tabs stay locked until it is exited. */
     if (superfocusOn() && target !== 'today') {
       toast('Superfocus is on · exit to switch tabs');
@@ -3645,105 +2993,19 @@
     els.formError.hidden = true;
   }
 
-  function updateDateHint() {
-    var start = validDateKey(els.fieldStartDate.value);
-    var end = validDateKey(els.fieldEndDate.value);
-    if (!start || !end) {
-      els.dateHint.textContent = 'Choose a start and end date';
-      els.dateHint.classList.remove('is-bad');
-      return;
-    }
-    var days = daysBetween(start, end) + 1;
-    els.dateHint.textContent = days >= MIN_DAYS
-      ? days + ' days'
-      : 'End date must be at least one day after the start';
-    els.dateHint.classList.toggle('is-bad', days < MIN_DAYS);
-  }
-
-  function syncEndFromDuration() {
-    var start = validDateKey(els.fieldStartDate.value) || todayKey;
-    var duration = parseInt(els.fieldDuration.value, 10);
-    if (!duration || duration < MIN_DAYS || duration > MAX_DAYS) {
-      updateDateHint();
-      return;
-    }
-    els.fieldEndDate.value = shiftKey(start, duration - 1);
-    updateDateHint();
-  }
-
-  function syncDurationFromEnd() {
-    var start = validDateKey(els.fieldStartDate.value);
-    var end = validDateKey(els.fieldEndDate.value);
-    if (start && end) {
-      var days = daysBetween(start, end) + 1;
-      if (days >= MIN_DAYS && days <= MAX_DAYS) els.fieldDuration.value = String(days);
-    }
-    updateDateHint();
-  }
-
-  function syncDatesFromStart() {
-    var start = validDateKey(els.fieldStartDate.value) || todayKey;
-    var duration = clampDays(els.fieldDuration.value);
-    els.fieldEndDate.value = shiftKey(start, duration - 1);
-    updateDateHint();
-  }
-
-  function syncChallengeMode() {
-    var buttons = document.querySelectorAll('[data-challenge-mode]');
-    Array.prototype.forEach.call(buttons, function (btn) {
-      var on = btn.dataset.challengeMode === sheetChallengeMode;
-      btn.classList.toggle('is-active', on);
-      btn.setAttribute('aria-checked', on ? 'true' : 'false');
-    });
-    if (els.challengeModeHint) {
-      els.challengeModeHint.textContent = sheetChallengeMode === 'build'
-        ? 'Each day gets its own slot. Use Day 1, Day 2… headers or a blank line.'
-        : 'A recurring checklist for every day of the window.';
-    }
-  }
-
   function applySheetMode() {
-    var isTask = sheetMode === 'task';
-    var isChallenge = sheetMode === 'challenge';
-
-    els.taskExtras.hidden = !isTask;
-    els.trackExtras.hidden = !isChallenge && sheetMode !== 'program';
-    els.trackDates.hidden = !isChallenge;
-    els.challengeModeField.hidden = !isChallenge;
-
-    if (isTask) {
-      els.sheetTitle.textContent = editingId ? 'Edit task' : (newRecurring ? 'New non-negotiable' : 'New task');
-      els.labelTitle.textContent = 'Task';
-      els.labelWhy.textContent = 'Why it matters';
-      els.fieldTitle.placeholder = 'What are you doing?';
-      els.fieldWhy.placeholder = 'Where does this take you?';
-      return;
-    }
-
-    if (isChallenge) syncChallengeMode();
-
+    els.taskExtras.hidden = false;
     els.sheetTitle.textContent = editingId
-      ? (isChallenge ? 'Edit challenge' : 'Edit program')
-      : (isChallenge ? 'New challenge' : 'New program');
-    els.labelTitle.textContent = isChallenge ? 'Challenge name' : 'Program name';
-    els.labelWhy.textContent = 'Why it takes you forward';
-    els.fieldTitle.placeholder = isChallenge ? 'e.g. 7-Day No Sugar' : 'e.g. Morning Protocol';
-    els.fieldWhy.placeholder = 'What does finishing this change?';
-    els.labelItems.innerHTML = isChallenge
-      ? (sheetChallengeMode === 'build'
-        ? 'Day plan <span class="optional">Day 1, Day 2… or blank lines</span>'
-        : 'Daily checklist <span class="optional">one per line</span>')
-      : 'Routine items <span class="optional">one per line</span>';
-    els.fieldItems.placeholder = isChallenge
-      ? (sheetChallengeMode === 'build'
-        ? 'Day 1\nSet up\nRead 20 pages\n\nDay 2\nDraft'
-        : 'No added sugar\n2L water\n20 minute walk')
-      : 'Wake at 06:00\n10 min sunlight\nCold shower';
+      ? 'Edit task'
+      : (newRecurring ? 'New non-negotiable' : 'New task');
+    els.labelTitle.textContent = 'Task';
+    els.labelWhy.textContent = 'Why it matters';
+    els.fieldTitle.placeholder = 'What are you doing?';
+    els.fieldWhy.placeholder = 'Where does this take you?';
   }
 
   function openTaskSheet(task, recurringPreset) {
     if (task && task.programId) return;
-    sheetMode = 'task';
     editingId = task ? task.id : null;
     newRecurring = !!recurringPreset;
 
@@ -3752,56 +3014,6 @@
     els.fieldTime.value = task ? task.time : '';
     els.fieldRecurring.checked = task ? !!task.recurring : newRecurring;
     els.sheetDelete.hidden = !task;
-    clearError();
-    applySheetMode();
-    showSheet();
-  }
-
-  /* A build plan is stored per day slot, but editing must show the exact text
-     that was written. Keep the original text when the challenge has one; a
-     rebuilt plan gets an explicit Day header for every slot so no milestone
-     can drift onto another date. */
-  function buildPlanText(ch) {
-    if (typeof ch.planText === 'string' && ch.planText.trim()) {
-      return ch.planText.replace(/\r\n?/g, '\n');
-    }
-    return (ch.plan || []).map(function (slot, index) {
-      var lines = (slot.items || []).map(function (entry) { return entry.title; });
-      return 'Day ' + (index + 1) + '\n' + lines.join('\n');
-    }).join('\n\n');
-  }
-
-  function openTrackSheet(mode, item) {
-    sheetMode = mode;
-    editingId = item ? item.id : null;
-    sheetChallengeMode = item && mode === 'challenge' && item.mode === 'build' ? 'build' : 'habit';
-
-    els.fieldTitle.value = item ? item.title : '';
-    els.fieldWhy.value = item ? item.why : '';
-    if (item && mode === 'challenge') {
-      if (sheetChallengeMode === 'build' && Array.isArray(item.plan)) {
-        els.fieldItems.value = buildPlanText(item);
-      } else {
-        els.fieldItems.value = item.daily.map(function (entry) { return entry.title; }).join('\n');
-      }
-    } else if (item && mode === 'program') {
-      els.fieldItems.value = item.items.join('\n');
-    } else {
-      els.fieldItems.value = '';
-    }
-
-    var duration = item ? item.duration : (mode === 'challenge' ? 7 : 21);
-    els.fieldDuration.value = String(duration);
-
-    if (mode === 'challenge') {
-      var start = item && item.startDate ? item.startDate : todayKey;
-      var end = item && item.endDate ? item.endDate : shiftKey(start, duration - 1);
-      els.fieldStartDate.value = start;
-      els.fieldEndDate.value = end;
-      updateDateHint();
-    }
-
-    els.sheetDelete.hidden = true;
     clearError();
     applySheetMode();
     showSheet();
@@ -3823,7 +3035,6 @@
     els.sheet.hidden = true;
     document.body.classList.remove('sheet-open');
     editingId = null;
-    sheetMode = 'task';
   }
 
   function saveTask() {
@@ -3852,9 +3063,20 @@
         task.title = data.title;
         task.why = data.why;
         task.time = data.time;
+        var becameHabit = data.recurring && !task.recurring;
         task.recurring = data.recurring;
-        if (data.recurring) task.date = '';
-        else if (!task.date) task.date = targetKey;
+        if (data.recurring) {
+          task.date = '';
+          /* A habit turned on by hand starts counting today, never further
+             back, so it cannot be paused for days before it existed. */
+          if (becameHabit) {
+            task.habitSince = todayKey;
+            task.habitActive = true;
+            task.autoHabit = false;
+          }
+        } else if (!task.date) {
+          task.date = targetKey;
+        }
         /* A key stored by an older build could be empty (non-ASCII names
            used to strip to ""). Backfill it once, then keep it stable. */
         if (!task.key) task.key = streakKeyFor(data.title);
@@ -3882,6 +3104,9 @@
         why: data.why,
         time: data.time,
         recurring: data.recurring,
+        habitActive: true,
+        habitSince: data.recurring ? targetKey : null,
+        autoHabit: false,
         date: data.recurring ? '' : targetKey,
         key: streakKeyFor(data.title),
         createdAt: Date.now()
@@ -3907,226 +3132,9 @@
         : '✓ Task added to ' + fromKey(targetKey).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
   }
 
-  /* Build mode accepts either explicit `Day 1` / `Day 1:` headers or a blank
-     line between days. Each block maps to its own numbered slot, so a
-     milestone can never drift onto the wrong date. */
-  function readBuildBlocks(text) {
-    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
-    var blocks = [];
-    var current = null;
-    var sawHeader = false;
-
-    lines.forEach(function (line) {
-      var trimmed = line.trim();
-      /* "Day 1 milestone" stays an item; only a bare header or a header with
-         an explicit separator starts a new day. */
-      var header = /^day\s*(\d+)\s*(?:[:.\-–—·]\s*(.*))?$/i.exec(trimmed);
-      if (header) {
-        sawHeader = true;
-        current = { day: parseInt(header[1], 10), items: [] };
-        blocks.push(current);
-        if (header[2] && header[2].trim()) current.items.push(header[2].trim());
-        return;
-      }
-      if (!trimmed) {
-        if (!sawHeader) current = null;
-        return;
-      }
-      if (!current) {
-        current = { day: blocks.length + 1, items: [] };
-        blocks.push(current);
-      }
-      current.items.push(trimmed);
-    });
-
-    return { blocks: blocks, headers: sawHeader };
-  }
-
-  function parseBuildPlan(text, duration, existing) {
-    var parsed = readBuildBlocks(text);
-    var slots = [];
-    var i;
-    for (i = 0; i < duration; i += 1) slots.push([]);
-
-    if (parsed.headers) {
-      /* Explicit day numbers win, even when the blocks arrive out of order. */
-      parsed.blocks.forEach(function (block) {
-        var index = block.day - 1;
-        if (index < 0 || index >= duration) return;
-        slots[index] = slots[index].concat(block.items);
-      });
-    } else {
-      parsed.blocks.forEach(function (block, index) {
-        if (index < duration) slots[index] = block.items;
-      });
-    }
-
-    var oldPlan = existing && existing.mode === 'build' && Array.isArray(existing.plan)
-      ? existing.plan
-      : [];
-    var used = {};
-    var plan = [];
-
-    for (i = 0; i < duration; i += 1) {
-      var seen = {};
-      var lines = slots[i].map(function (line) {
-        return trimText(line, MAX_TITLE);
-      }).filter(function (line) {
-        var key = line.toLowerCase();
-        if (!line || seen[key]) return false;
-        seen[key] = true;
-        return true;
-      }).slice(0, MAX_ITEMS);
-      if (!lines.length) lines = ['Day ' + (i + 1) + ' milestone'];
-
-      var oldById = {};
-      var oldItems = oldPlan[i] && Array.isArray(oldPlan[i].items) ? oldPlan[i].items : [];
-      oldItems.forEach(function (entry) {
-        oldById[entry.title.toLowerCase()] = entry.id;
-      });
-
-      var dayItems = lines.map(function (line) {
-        var id = oldById[line.toLowerCase()] || uid();
-        if (used[id]) id = uid();
-        used[id] = true;
-        return { id: id, title: line };
-      });
-      plan.push({ items: dayItems });
-    }
-    return plan;
-  }
-
-  function saveTrack() {
-    var mode = sheetMode;
-    var wasEditing = !!editingId;
-    var title = trimText(els.fieldTitle.value, MAX_TITLE);
-    if (!title) {
-      showError('Give it a name first.');
-      els.fieldTitle.focus();
-      return;
-    }
-
-    var duration = clampDays(els.fieldDuration.value);
-    var items = els.fieldItems.value.split('\n').map(function (line) {
-      return trimText(line, MAX_TITLE);
-    }).filter(Boolean).slice(0, MAX_ITEMS);
-    var why = trimText(els.fieldWhy.value, MAX_WHY);
-
-    if (mode === 'challenge') {
-      var modeValue = sheetChallengeMode === 'build' ? 'build' : 'habit';
-      if (modeValue === 'habit' && !items.length) {
-        showError('Add at least one daily action.');
-        els.fieldItems.focus();
-        return;
-      }
-
-      var startDate = validDateKey(els.fieldStartDate.value) || todayKey;
-      var endDate = validDateKey(els.fieldEndDate.value) ||
-        shiftKey(startDate, duration - 1);
-      if (endDate <= startDate) {
-        showError('End date must be after the start date.');
-        els.fieldEndDate.focus();
-        return;
-      }
-      duration = clampDays(daysBetween(startDate, endDate) + 1);
-      endDate = shiftKey(startDate, duration - 1);
-
-      var existing = editingId
-        ? state.challenges.filter(function (ch) { return ch.id === editingId; })[0]
-        : null;
-      var daily = [];
-      var plan = [];
-
-      if (modeValue === 'habit') {
-        var oldIds = {};
-        if (existing) {
-          existing.daily.forEach(function (entry) {
-            oldIds[entry.title.toLowerCase()] = entry.id;
-          });
-        }
-        var used = {};
-        daily = items.map(function (text) {
-          var id = oldIds[text.toLowerCase()] || uid();
-          if (used[id]) id = uid();
-          used[id] = true;
-          return { id: id, title: text };
-        });
-      } else {
-        plan = parseBuildPlan(els.fieldItems.value, duration, existing);
-      }
-
-      /* Keep the raw day plan exactly as written, so opening it again shows
-         the same Day headers and line breaks the user typed. */
-      var planText = modeValue === 'build'
-        ? els.fieldItems.value.replace(/\r\n?/g, '\n')
-        : '';
-
-      if (existing) {
-        existing.title = title;
-        existing.why = why;
-        existing.mode = modeValue;
-        existing.duration = duration;
-        existing.startDate = startDate;
-        existing.endDate = endDate;
-        existing.daily = daily;
-        existing.plan = plan;
-        existing.planText = planText;
-        /* Configuring the beginning moves the day count with it. */
-        if (existing.startedAt) existing.startedAt = startDate;
-      } else {
-        state.challenges.unshift({
-          id: uid(),
-          title: title,
-          why: why,
-          mode: modeValue,
-          duration: duration,
-          startDate: startDate,
-          endDate: endDate,
-          daily: daily,
-          plan: plan,
-          planText: planText,
-          startedAt: null,
-          log: {}
-        });
-      }
-    } else {
-      if (!items.length) {
-        showError('Add at least one routine item.');
-        els.fieldItems.focus();
-        return;
-      }
-      var existingProgram = editingId
-        ? state.programs.filter(function (p) { return p.id === editingId; })[0]
-        : null;
-      if (existingProgram) {
-        existingProgram.title = title;
-        existingProgram.why = why;
-        existingProgram.duration = duration;
-        existingProgram.items = items;
-      } else {
-        state.programs.unshift({
-          id: uid(),
-          title: title,
-          why: why,
-          duration: duration,
-          items: items,
-          startedAt: null
-        });
-      }
-    }
-
-    save();
-    closeSheet();
-    renderAll();
-    toast(wasEditing
-      ? (mode === 'challenge' ? 'Challenge updated' : 'Program updated')
-      : (mode === 'challenge' ? 'Challenge added' : 'Program added'));
-  }
-
   function saveSheet(event) {
     event.preventDefault();
-    if (sheetMode === 'task') saveTask();
-    else saveTrack();
+    saveTask();
   }
 
   /* ------------------------- hold-to-confirm delete ----------------------- */
@@ -4150,14 +3158,6 @@
     habit: {
       title: 'Delete this non-negotiable?',
       note: 'It leaves that day’s list; other days keep their own ticks.'
-    },
-    challenge: {
-      title: 'Delete this challenge?',
-      note: 'Every logged win goes with it.'
-    },
-    program: {
-      title: 'Delete this program?',
-      note: 'Its routine items are removed from your list with it.'
     }
   };
 
@@ -4321,15 +3321,6 @@
   /* -------------------------------- events ------------------------------- */
 
   els.addBtn.addEventListener('click', function () { openTaskSheet(null, false); });
-  els.addHabitBtn.addEventListener('click', function () { openTaskSheet(null, true); });
-  els.addChallengeBtn.addEventListener('click', function () { openTrackSheet('challenge'); });
-
-  Array.prototype.forEach.call(document.querySelectorAll('[data-challenge-mode]'), function (btn) {
-    btn.addEventListener('click', function () {
-      sheetChallengeMode = btn.dataset.challengeMode === 'build' ? 'build' : 'habit';
-      applySheetMode();
-    });
-  });
 
   /* Rest days are a deliberate choice, so a single tap toggles the selected
      date. They never score as a win or a loss, and they can only be claimed
@@ -4344,13 +3335,6 @@
         if (dayResult(selectedKey).done > 0) {
           vibrate(14);
           toast('Rest day is locked · progress already started');
-          return;
-        }
-        /* An active challenge owns the day: recovery cannot be declared over
-           it, so the window's days stay winnable. */
-        if (challengesOn(selectedKey).length) {
-          vibrate(14);
-          toast('Rest day is locked · a challenge is running');
           return;
         }
         state.restDays[selectedKey] = true;
@@ -4374,13 +3358,6 @@
     editMode = !editMode;
     renderAll();
     if (editMode) toast('Tap × to delete, or a task to edit');
-  });
-
-  els.editChallenges.addEventListener('click', function () {
-    manageChallenges = !manageChallenges;
-    renderChallenges();
-    els.editChallenges.classList.toggle('is-on', manageChallenges);
-    els.editChallenges.setAttribute('aria-pressed', manageChallenges ? 'true' : 'false');
   });
 
   Array.prototype.forEach.call(els.tabbar.querySelectorAll('.tab'), function (tab) {
@@ -4435,12 +3412,6 @@
   els.fieldTitle.addEventListener('input', function () {
     if (!els.fieldTitle.value.trim()) return;
     clearError();
-  });
-
-  els.fieldStartDate.addEventListener('change', syncDatesFromStart);
-  els.fieldEndDate.addEventListener('change', syncDurationFromEnd);
-  els.fieldDuration.addEventListener('input', function () {
-    if (sheetMode === 'challenge') syncEndFromDuration();
   });
 
   els.focusSwitch.addEventListener('change', function () {
