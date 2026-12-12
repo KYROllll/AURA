@@ -1392,9 +1392,18 @@ body.editing .task-del {
   display: flex;
   flex-direction: column;
   gap: 7px;
+  transition: transform 0.34s var(--ease);
+}
+
+.folder-head-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
 }
 
 .folder-head {
+  flex: 1;
+  min-width: 0;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -1481,7 +1490,7 @@ body.editing .task-del {
 
 /* A folder under the pointer reads as a live drop target: the head brightens
    and the body takes a soft gold wash, so filing a row is obvious. */
-.task-folder.is-drop-target > .folder-head {
+.task-folder.is-drop-target .folder-head {
   border-color: rgba(245, 201, 78, 0.5);
   background: linear-gradient(180deg, rgba(245, 201, 78, 0.14), rgba(245, 201, 78, 0.04));
   color: var(--ink);
@@ -1499,6 +1508,59 @@ body.editing .task-del {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.02));
     color: var(--ink-dim);
   }
+}
+
+.folder-grip {
+  height: auto;
+  align-self: stretch;
+  border-radius: 13px;
+}
+
+/* A folder whose every task is ticked reads green and rests at the bottom of
+   the list, while the active work stays on top. */
+.task-folder.is-complete > .folder-head-row > .folder-head {
+  border-color: rgba(34, 197, 94, 0.32);
+  background: linear-gradient(180deg, rgba(34, 197, 94, 0.14), rgba(34, 197, 94, 0.03));
+  color: #d8ffe6;
+}
+
+.task-folder.is-complete > .folder-head-row > .folder-head .folder-title {
+  color: #b9f6d0;
+}
+
+.task-folder.is-complete > .folder-head-row > .folder-head .folder-chevron {
+  color: rgba(134, 239, 172, 0.8);
+}
+
+.task-folder.is-complete .folder-count {
+  background: rgba(34, 197, 94, 0.18);
+  color: #9ff0bb;
+}
+
+.task-folder.just-complete > .folder-head-row > .folder-head {
+  animation: folderCompleteFlash 0.8s var(--ease);
+}
+
+@keyframes folderCompleteFlash {
+  0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.42); }
+  100% { box-shadow: 0 0 0 15px rgba(34, 197, 94, 0); }
+}
+
+/* Folder rows glide like task rows while a drag is in flight. */
+.task-list.is-reordering > .task-folder:not(.is-dragging) {
+  transition: transform 0.2s var(--ease);
+}
+
+.task-folder.is-dragging {
+  z-index: 6;
+  transition: none;
+}
+
+.task-folder.is-dragging > .folder-head-row > .folder-head {
+  border-color: rgba(245, 201, 78, 0.28);
+  background: linear-gradient(180deg, rgba(245, 201, 78, 0.12), rgba(255, 255, 255, 0.02));
+  box-shadow: 0 20px 34px -18px rgba(0, 0, 0, 0.95),
+    0 0 0 1px rgba(245, 201, 78, 0.16);
 }
 
 /* =========================== DRAG TO REORDER ============================ */

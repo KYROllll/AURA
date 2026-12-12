@@ -16,10 +16,19 @@
   var MIN_DAYS = 2;
   var MAX_DAYS = 90;
   var WON_AT = 67;
-  /* Habits are entirely automatic: this many consecutive completed days
-     promotes an Ideal Day task, this many consecutive missed days pauses it. */
-  var HABIT_DAYS_TO_PROMOTE = 2;
-  var HABIT_DAYS_TO_PAUSE = 2;
+  /* Habits are detected from patterns, not from a brittle run of streak days.
+     A task (or a whole folder routine) is promoted once it repeats often
+     enough inside a rolling window, and it steps away only after a long, clear
+     absence so a single off day never breaks it. */
+  var HABIT_WINDOW_DAYS = 21;
+  var HABIT_QUICK_RUN = 2;
+  var HABIT_PROMOTE_MIN_DONE = 3;
+  var HABIT_PROMOTE_RATIO = 0.5;
+  var HABIT_PROMOTE_RECENT_DAYS = 4;
+  var HABIT_DAYS_TO_PAUSE = 5;
+  var HABIT_REVIVE_LOOKBACK = 2;
+  var HABIT_FOLDER_MIN_FULL_DAYS = 2;
+  var HABIT_FOLDER_RATIO = 0.5;
 
   var CHECK_SVG =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" ' +
@@ -974,6 +983,7 @@
          from being judged on days before it existed. */
       habitActive: recurring ? raw.habitActive !== false : true,
       habitSince: recurring ? validDateKey(raw.habitSince) : null,
+      habitPausedAt: recurring ? validDateKey(raw.habitPausedAt) : null,
       autoHabit: !!raw.autoHabit,
       createdAt: Number(raw.createdAt) || Date.now(),
       date: recurring ? '' : date,
@@ -998,6 +1008,7 @@
       recurring: !!raw.recurring,
       habitActive: raw.habitActive !== false,
       autoHabit: !!raw.autoHabit,
+      habitPausedAt: validDateKey(raw.habitPausedAt),
       key: trimText(raw.key, 80) || streakKeyFor(title),
       programId: typeof raw.programId === 'string' ? raw.programId : '',
       programItem: trimText(raw.programItem, MAX_TITLE),
@@ -1968,6 +1979,139 @@
     return created ? keyOf(new Date(created)) : '';
   }
 
+  /* How a task behaved across a rolling window of non-rest days. Rest days and
+     days before the item existed are skipped, so the ratio measures genuine
+     opportunities rather than calendar noise. */
+  function habitWindowStats(task, endKey, span) {
+    var days = span || HABIT_WINDOW_DAYS;
+    var start = habitStartKey(task);
+    var done = 0;
+    var eligible = 0;
+    var recentDone = false;
+    var cursor = endKey;
+    for (var guard = 0; guard < MAX_STREAK && eligible < days; guard += 1) {
+      if (isRestDay(cursor)) {
+        cursor = shiftKey(cursor, -1);
+        continue;
+      }
+      if (start && cursor < start) break;
+      eligible += 1;
+      if (taskDoneOn(task, cursor)) {
+        done += 1;
+        if (eligible <= HABIT_PROMOTE_RECENT_DAYS) recentDone = true;
+      }
+      cursor = shiftKey(cursor, -1);
+    }
+    return {
+      done: done,
+      eligible: eligible,
+      recentDone: recentDone,
+      ratio: eligible ? done / eligible : 0
+    };
+  }
+
+  /* A pattern is real when the item was completed repeatedly (not necessarily
+     every single day) and is still alive recently. Two consecutive days stay a
+     fast lane, so a brand-new daily routine is picked up immediately. */
+  function patternPromoted(task, key) {
+    if (doneRunEnding(task, key, HABIT_QUICK_RUN) >= HABIT_QUICK_RUN) return true;
+    var stats = habitWindowStats(task, key);
+    return stats.done >= HABIT_PROMOTE_MIN_DONE &&
+      stats.recentDone &&
+      stats.ratio >= HABIT_PROMOTE_RATIO;
+  }
+
+  /* Five missed non-rest days in a row is a stopped habit. A single off day
+     (or a short weekend) leaves it comfortably in place. */
+  function patternStopped(task, key) {
+    if (taskDoneOn(task, key)) return false;
+    if (missedRunEnding(task, shiftKey(key, -1), HABIT_DAYS_TO_PAUSE) <
+      HABIT_DAYS_TO_PAUSE) return false;
+    /* A clear absence plus a weak recent pattern. A sparse-but-real routine
+       keeps its place instead of being retired for a quiet stretch. */
+    return habitWindowStats(task, key).ratio < HABIT_PROMOTE_RATIO;
+  }
+
+  /* Has this habit's routine been completed again since it was paused? A
+     re-added task with the same name counts, so resuming the routine brings
+     the habit back without a manual switch. */
+  function keyCompletedSince(task, sinceKey) {
+    var keys = streakKeys(task);
+    var cursor = todayKey;
+    for (var guard = 0; guard <= HABIT_REVIVE_LOOKBACK; guard += 1) {
+      if (sinceKey && cursor <= sinceKey) break;
+      if (taskDoneOn(task, cursor)) return true;
+      var record = state.days[cursor];
+      if (record) {
+        var done = Array.isArray(record.done) ? record.done : [];
+        var items = Array.isArray(record.items) ? record.items : [];
+        var hit = items.some(function (item) {
+          if (done.indexOf(item.id) === -1) return false;
+          var itemKeys = streakKeys(item);
+          return Object.keys(itemKeys).some(function (candidate) {
+            return !!keys[candidate];
+          });
+        });
+        if (hit) return true;
+      }
+      cursor = shiftKey(cursor, -1);
+    }
+    return false;
+  }
+
+  /* A folder routine is completed together: every one of its Ideal Day items
+     is ticked on the same day, repeatedly. Its members are then promoted as a
+     group, which is how a "brush teeth" morning/evening pair becomes habits. */
+  function folderRoutineReady(folderId) {
+    var members = state.tasks.filter(function (task) {
+      return task.folderId === folderId && !task.programId && !task.recurring &&
+        taskActiveOn(task, todayKey);
+    });
+    if (members.length < 2) return null;
+    /* Only promote the routine the user is completing now, never a set of new
+       tasks that merely inherited an old folder's history. */
+    var todayDone = members.every(function (task) {
+      return isDone(task.id, todayKey);
+    });
+    if (!todayDone) return null;
+
+    var fullDays = 0;
+    var seen = 0;
+    var cursor = todayKey;
+    for (var guard = 0; guard < MAX_STREAK && seen < HABIT_WINDOW_DAYS; guard += 1) {
+      if (isRestDay(cursor)) {
+        cursor = shiftKey(cursor, -1);
+        continue;
+      }
+      var items = dayItems(cursor).filter(function (item) {
+        return item.folderId === folderId && !item.programId && !item.recurring;
+      });
+      if (!items.length) {
+        cursor = shiftKey(cursor, -1);
+        continue;
+      }
+      seen += 1;
+      var allDone = items.every(function (item) { return isDone(item.id, cursor); });
+      if (allDone) fullDays += 1;
+      cursor = shiftKey(cursor, -1);
+    }
+
+    if (fullDays < HABIT_FOLDER_MIN_FULL_DAYS) return null;
+    if (fullDays / Math.max(seen, 1) < HABIT_FOLDER_RATIO) return null;
+    return members;
+  }
+
+  /* Turn an item into an automatic habit, remembering the first day of the run
+     that earned it so earlier days are never judged against it. */
+  function promoteTask(task, sinceKey) {
+    task.recurring = true;
+    task.date = '';
+    task.habitActive = true;
+    task.habitPausedAt = null;
+    task.autoHabit = true;
+    task.habitSince = sinceKey || shiftKey(todayKey, -(HABIT_QUICK_RUN - 1));
+  }
+
   /* Consecutive completed non-rest days ending at endKey, capped at limit.
      Rest days freeze the run instead of breaking it. */
   function doneRunEnding(task, endKey, limit) {
@@ -2002,41 +2146,47 @@
     return run;
   }
 
-  /* Habits need no manual add button. A task completed on consecutive Ideal
-     Days is promoted automatically; a habit that misses consecutive days
-     stops being active and is hidden from the lists, then returns once it is
-     completed across consecutive days again. This runs before every paint, so
-     the logic is the same offline, after a reload and after a cloud snapshot
-     lands. */
+  /* Habits need no manual add button and no fragile streak. Folder routines
+     are promoted together, individual items are promoted from a repeated
+     pattern, a genuine absence retires a habit, and resuming the routine
+     brings it back. This runs before every paint, so the logic is identical
+     offline, after a reload and after a cloud snapshot lands. */
   function evaluateHabits() {
     /* A rest day freezes streaks and check-offs alike, so habit automation
        holds still too instead of retiring something during recovery. */
     if (isRestDay(todayKey)) return false;
 
     var changed = false;
-    var yesterday = shiftKey(todayKey, -1);
+
+    /* Folder routine first: several items completed together repeat as a
+       whole, so they should arrive in habits as a whole. */
+    state.folders.forEach(function (folder) {
+      var members = folderRoutineReady(folder.id);
+      if (!members) return;
+      members.forEach(function (task) {
+        promoteTask(task);
+        changed = true;
+      });
+    });
 
     state.tasks.forEach(function (task) {
       if (task.programId) return;
 
       if (!task.recurring) {
         if (!taskActiveOn(task, todayKey)) return;
-        if (doneRunEnding(task, todayKey, HABIT_DAYS_TO_PROMOTE) < HABIT_DAYS_TO_PROMOTE) return;
-        task.recurring = true;
-        task.date = '';
-        task.habitActive = true;
-        task.autoHabit = true;
-        task.habitSince = shiftKey(todayKey, -(HABIT_DAYS_TO_PROMOTE - 1));
+        if (!patternPromoted(task, todayKey)) return;
+        promoteTask(task);
         changed = true;
         return;
       }
 
       if (task.habitActive === false) {
-        /* A stopped habit stays out of the lists until it is completed across
-           consecutive days again, mirroring the promotion rule. */
-        if (doneRunEnding(task, todayKey, HABIT_DAYS_TO_PROMOTE) < HABIT_DAYS_TO_PROMOTE) return;
+        /* A single resumed completion (or a re-added card with the same name)
+           brings a retired habit straight back. */
+        if (!keyCompletedSince(task, task.habitPausedAt || '')) return;
         task.habitActive = true;
-        task.habitSince = shiftKey(todayKey, -(HABIT_DAYS_TO_PROMOTE - 1));
+        task.habitPausedAt = null;
+        task.habitSince = shiftKey(todayKey, -1);
         changed = true;
         return;
       }
@@ -2045,8 +2195,9 @@
          must not pause it a moment after the user returned. */
       if (taskDoneOn(task, todayKey)) return;
 
-      if (missedRunEnding(task, yesterday, HABIT_DAYS_TO_PAUSE) >= HABIT_DAYS_TO_PAUSE) {
+      if (patternStopped(task, todayKey)) {
         task.habitActive = false;
+        task.habitPausedAt = todayKey;
         changed = true;
       }
     });
@@ -2149,8 +2300,12 @@
     else listIds.splice(index, 1);
 
     record.done = listIds;
+    /* Capture where everything sits before the repaint, so a card or folder
+       that sinks to the bottom glides there instead of jumping. */
+    var moveRects = captureEntryRects();
     save();
     renderAll(adding ? target.id : null);
+    animateEntryMoves(moveRects);
 
     /* Silent on purpose: completing a task makes no sound. */
     if (adding) vibrate(8);
@@ -2745,10 +2900,45 @@
     vibrate(4);
   }
 
-  function buildFolderGroup(folder, items, flash) {
+  function isFolderComplete(items) {
+    if (!items || !items.length) return false;
+    return items.every(function (task) { return isDone(task.id, selectedKey); });
+  }
+
+  /* A completed folder pulses green once, not on every repaint. The memo keeps
+     the last complete set per list and resets when the open day changes, so a
+     week jump never replays an old celebration. */
+  var folderCompletionMemo = {};
+
+  function folderCompletionTracker(listId, key, grouped) {
+    var memo = folderCompletionMemo[listId];
+    var fresh = !memo || memo.key !== key;
+    if (fresh) {
+      memo = folderCompletionMemo[listId] = { key: key, ids: {} };
+      grouped.groups.forEach(function (group) {
+        if (isFolderComplete(group.items)) memo.ids[group.folder.id] = true;
+      });
+    }
+    return function (folderId, complete) {
+      if (fresh) return false;
+      var was = !!memo.ids[folderId];
+      if (complete) memo.ids[folderId] = true;
+      else delete memo.ids[folderId];
+      return complete && !was;
+    };
+  }
+
+  function buildFolderGroup(folder, items, flash, listName, complete, justComplete) {
     var group = document.createElement('li');
-    group.className = 'task-folder' + (folder.collapsed ? ' is-collapsed' : '');
+    group.className = 'task-folder' +
+      (folder.collapsed ? ' is-collapsed' : '') +
+      (complete ? ' is-complete' : '') +
+      (justComplete ? ' just-complete' : '');
     group.dataset.folderId = folder.id;
+    if (listName) group.dataset.list = listName;
+
+    var headRow = document.createElement('div');
+    headRow.className = 'folder-head-row';
 
     var head = document.createElement('button');
     head.type = 'button';
@@ -2770,6 +2960,24 @@
       event.stopPropagation();
       toggleFolder(group, folder);
     });
+    headRow.appendChild(head);
+
+    /* Folders use the same grey grip as task rows, so reordering one reads as
+       the same gesture. Habits' folder echoes stay drag-free: the folder order
+       is shared. */
+    if (listName === 'ideal-day') {
+      var grip = document.createElement('button');
+      grip.type = 'button';
+      grip.className = 'task-grip folder-grip';
+      grip.setAttribute('aria-label', 'Reorder folder ' + folder.title);
+      grip.title = 'Drag to reorder folder';
+      grip.innerHTML = GRIP_SVG;
+      grip.addEventListener('pointerdown', function (event) {
+        startFolderDrag(event, group);
+      });
+      isolateRowControl(grip);
+      headRow.appendChild(grip);
+    }
 
     var body = document.createElement('div');
     body.className = 'folder-body';
@@ -2786,19 +2994,44 @@
     inner.appendChild(list);
     body.appendChild(inner);
 
-    group.appendChild(head);
+    group.appendChild(headRow);
     group.appendChild(body);
     return group;
   }
 
+  /* Active entries stay on top; a completed folder or standalone card sinks to
+     the bottom in one flowing move, and rises back the moment it is unticked. */
   function fillList(listEl, items, emptyEl, flash, includeEmptyFolders) {
     listEl.textContent = '';
     var grouped = folderGroupItems(items, includeEmptyFolders);
+    var listName = listEl === els.nnList ? 'non-negotiables' : 'ideal-day';
+    var justCompleted = folderCompletionTracker(listEl.id, selectedKey, grouped);
+    var active = [];
+    var done = [];
+    function add(entry) {
+      (entry.done ? done : active).push(entry);
+    }
+
     grouped.ungrouped.forEach(function (task) {
-      listEl.appendChild(buildCard(task, flash));
+      add({ kind: 'task', task: task, done: isDone(task.id, selectedKey) });
     });
     grouped.groups.forEach(function (group) {
-      listEl.appendChild(buildFolderGroup(group.folder, group.items, flash));
+      var complete = isFolderComplete(group.items);
+      add({
+        kind: 'folder',
+        group: group,
+        done: complete,
+        justComplete: justCompleted(group.folder.id, complete)
+      });
+    });
+
+    active.concat(done).forEach(function (entry) {
+      if (entry.kind === 'task') {
+        listEl.appendChild(buildCard(entry.task, flash));
+        return;
+      }
+      listEl.appendChild(buildFolderGroup(entry.group.folder, entry.group.items,
+        flash, listName, entry.done, entry.justComplete));
     });
     if (emptyEl) emptyEl.hidden = items.length > 0;
   }
@@ -2893,7 +3126,7 @@
   }
 
   function startTaskDrag(event, card, listName, dayKey) {
-    if (taskDrag || superfocusOn()) return;
+    if (taskDrag || folderDrag || superfocusOn()) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     var container = card.parentNode;
     var containers = listContainers(listName);
@@ -3187,6 +3420,212 @@
           card.style.transition = '';
           card.style.transform = '';
         }, 320);
+      });
+    });
+  }
+
+  /* ------------------------- folder reordering ---------------------------- */
+
+  var folderDrag = null;
+
+  function folderGroupsIn(root) {
+    if (!root) return [];
+    return Array.prototype.filter.call(root.children, function (child) {
+      return child.classList && child.classList.contains('task-folder');
+    });
+  }
+
+  function startFolderDrag(event, group) {
+    if (folderDrag || taskDrag || superfocusOn()) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    var root = group.parentNode;
+    var groups = folderGroupsIn(root);
+    if (groups.length < 2) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    var rects = {};
+    groups.forEach(function (item) {
+      rects[item.dataset.folderId] = item.getBoundingClientRect();
+    });
+
+    var index = groups.indexOf(group);
+    folderDrag = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      group: group,
+      root: root,
+      groups: groups,
+      rects: rects,
+      oldIndex: index,
+      targetIndex: index,
+      shift: rects[group.dataset.folderId].height + DRAG_GAP,
+      dragging: false
+    };
+
+    window.addEventListener('pointermove', onFolderDragMove, { passive: false });
+    window.addEventListener('pointerup', finishFolderDrag, { passive: false });
+    window.addEventListener('pointercancel', cancelFolderDrag, { passive: false });
+  }
+
+  function onFolderDragMove(event) {
+    var drag = folderDrag;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    var dy = event.clientY - drag.startY;
+
+    if (!drag.dragging) {
+      if (Math.abs(dy) < DRAG_THRESHOLD) return;
+      drag.dragging = true;
+      drag.group.classList.add('is-dragging');
+      drag.group.style.pointerEvents = 'none';
+      drag.root.classList.add('is-reordering');
+    }
+    if (event.cancelable) event.preventDefault();
+
+    var index = 0;
+    drag.groups.forEach(function (item) {
+      if (item === drag.group) return;
+      var rect = drag.rects[item.dataset.folderId];
+      if (event.clientY > rect.top + rect.height / 2) index += 1;
+    });
+    drag.targetIndex = index;
+
+    drag.group.style.transform = 'translateY(' + dy + 'px)';
+    drag.groups.forEach(function (item, idx) {
+      if (item === drag.group) return;
+      var offset = 0;
+      if (drag.oldIndex < drag.targetIndex && idx > drag.oldIndex && idx <= drag.targetIndex) {
+        offset = -drag.shift;
+      } else if (drag.oldIndex > drag.targetIndex && idx >= drag.targetIndex && idx < drag.oldIndex) {
+        offset = drag.shift;
+      }
+      item.style.transform = offset ? 'translateY(' + offset + 'px)' : '';
+    });
+  }
+
+  function cleanFolderDrag(drag) {
+    window.removeEventListener('pointermove', onFolderDragMove);
+    window.removeEventListener('pointerup', finishFolderDrag);
+    window.removeEventListener('pointercancel', cancelFolderDrag);
+    if (!drag) return;
+    drag.root.classList.remove('is-reordering');
+    drag.groups.forEach(function (item) {
+      item.classList.remove('is-dragging');
+      item.style.transform = '';
+      item.style.transition = '';
+      item.style.pointerEvents = '';
+    });
+  }
+
+  function cancelFolderDrag(event) {
+    var drag = folderDrag;
+    if (!drag) return;
+    if (event && event.pointerId !== drag.pointerId) return;
+    folderDrag = null;
+    cleanFolderDrag(drag);
+  }
+
+  function finishFolderDrag(event) {
+    var drag = folderDrag;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    folderDrag = null;
+    if (!drag.dragging) {
+      cleanFolderDrag(drag);
+      return;
+    }
+
+    var movedId = drag.group.dataset.folderId;
+    var oldOrder = drag.groups.map(function (item) { return item.dataset.folderId; });
+    var newOrder = oldOrder.filter(function (id) { return id !== movedId; });
+    newOrder.splice(drag.targetIndex, 0, movedId);
+    var oldRects = drag.rects;
+
+    cleanFolderDrag(drag);
+    if (newOrder.join('|') === oldOrder.join('|')) return;
+
+    reorderFolders(newOrder);
+    renderAll();
+    settleReorderedFolders(oldRects);
+    vibrate(4);
+  }
+
+  /* The folder array is the folder order everywhere, so the new order survives
+     a reload and a cloud snapshot alike. */
+  function reorderFolders(orderedIds) {
+    var byId = {};
+    state.folders.forEach(function (folder) { byId[folder.id] = folder; });
+    var next = [];
+    orderedIds.forEach(function (id) {
+      if (!byId[id]) return;
+      next.push(byId[id]);
+      delete byId[id];
+    });
+    state.folders.forEach(function (folder) {
+      if (byId[folder.id]) next.push(folder);
+    });
+    state.folders = next;
+    save();
+  }
+
+  /* FLIP a node that changed place during a repaint. */
+  function flipNode(node, delta) {
+    node.style.transition = 'none';
+    node.style.transform = 'translateY(' + delta + 'px)';
+    void node.offsetHeight;
+    node.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+    window.requestAnimationFrame(function () {
+      window.requestAnimationFrame(function () {
+        node.style.transform = '';
+      });
+    });
+    window.setTimeout(function () {
+      if (node.classList.contains('is-dragging')) return;
+      node.style.transition = '';
+      node.style.transform = '';
+    }, 460);
+  }
+
+  function settleReorderedFolders(oldRects) {
+    [els.planList, els.nnList].forEach(function (root) {
+      folderGroupsIn(root).forEach(function (group) {
+        var previous = oldRects[group.dataset.folderId];
+        if (!previous) return;
+        var delta = previous.top - group.getBoundingClientRect().top;
+        if (delta) flipNode(group, delta);
+      });
+    });
+  }
+
+  /* --------------------- completed-to-bottom motion ----------------------- */
+
+  /* The top-level rows and folders (not cards nested inside a folder) are what
+     sink and rise, so measuring them is enough for a clean FLIP. */
+  function captureEntryRects() {
+    var rects = {};
+    [els.planList, els.nnList].forEach(function (root) {
+      if (!root) return;
+      Array.prototype.forEach.call(root.children, function (child) {
+        if (child.classList.contains('task-folder')) {
+          rects['f:' + child.dataset.folderId] = child.getBoundingClientRect();
+        } else if (child.classList.contains('task-card')) {
+          rects['t:' + child.dataset.id] = child.getBoundingClientRect();
+        }
+      });
+    });
+    return rects;
+  }
+
+  function animateEntryMoves(oldRects) {
+    [els.planList, els.nnList].forEach(function (root) {
+      if (!root) return;
+      Array.prototype.forEach.call(root.children, function (child) {
+        var key = child.classList.contains('task-folder')
+          ? 'f:' + child.dataset.folderId
+          : child.classList.contains('task-card') ? 't:' + child.dataset.id : '';
+        if (!key || !oldRects[key]) return;
+        var delta = oldRects[key].top - child.getBoundingClientRect().top;
+        if (delta) flipNode(child, delta);
       });
     });
   }
@@ -3596,6 +4035,7 @@
     /* A repaint replaces the rows, so an in-flight gesture has no surface to
        finish on. Drop it cleanly before the DOM changes beneath it. */
     if (taskDrag) cancelTaskDrag();
+    if (folderDrag) cancelFolderDrag();
 
     /* Automatic habits settle before anything paints, so Ideal Day,
        Non-Negotiables, the score and the Calendar all read the same state.
@@ -3937,9 +4377,8 @@
     if (!folder) return;
 
     /* A new task lands on the exact day being viewed, so a past or upcoming
-       day can be filled in. Habits are never switched on by hand: a task
-       earned its place as a habit once it was completed on consecutive Ideal
-       Days. */
+       day can be filled in. Habits are never switched on by hand: a repeated
+       pattern, or a folder routine completed together, earns the promotion. */
     var targetKey = selectedKey;
 
     if (editingId) {
@@ -3980,6 +4419,7 @@
         recurring: false,
         habitActive: true,
         habitSince: null,
+        habitPausedAt: null,
         autoHabit: false,
         date: targetKey,
         key: streakKeyFor(data.title),
