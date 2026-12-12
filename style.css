@@ -1065,6 +1065,28 @@ button {
   box-shadow: 0 6px 18px rgba(245, 201, 78, 0.24);
 }
 
+/* The folder button stays quiet: an outline that only warms on press, so it
+   never competes with the gold add action beside it. */
+.icon-btn.folder-btn {
+  background: rgba(26, 18, 50, 0.55);
+  border-color: rgba(168, 162, 180, 0.16);
+  color: var(--muted);
+}
+
+.icon-btn.folder-btn:active {
+  color: var(--gold-bright);
+  border-color: rgba(245, 201, 78, 0.32);
+  background: rgba(245, 201, 78, 0.1);
+}
+
+@media (hover: hover) {
+  .icon-btn.folder-btn:hover {
+    color: var(--gold-bright);
+    border-color: rgba(245, 201, 78, 0.3);
+    background: rgba(245, 201, 78, 0.08);
+  }
+}
+
 .edit-btn.is-on {
   background: var(--gold-soft);
   border-color: var(--gold-line);
@@ -1457,6 +1479,20 @@ body.editing .task-del {
   overflow: visible;
 }
 
+/* A folder under the pointer reads as a live drop target: the head brightens
+   and the body takes a soft gold wash, so filing a row is obvious. */
+.task-folder.is-drop-target > .folder-head {
+  border-color: rgba(245, 201, 78, 0.5);
+  background: linear-gradient(180deg, rgba(245, 201, 78, 0.14), rgba(245, 201, 78, 0.04));
+  color: var(--ink);
+}
+
+.task-folder.is-drop-target > .folder-body > .folder-body-inner > .task-folder-list {
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgba(245, 201, 78, 0.24);
+  background: rgba(245, 201, 78, 0.045);
+}
+
 @media (hover: hover) {
   .folder-head:hover {
     border-color: rgba(255, 255, 255, 0.14);
@@ -1512,6 +1548,161 @@ body.superfocus .task-grip {
 .task-list.is-reordering .task-card:not(.is-dragging) {
   transition: transform 0.2s var(--ease), border-color 0.25s var(--ease),
     background 0.35s var(--ease);
+}
+
+/* -------------------------- folder manager sheet ------------------------ */
+
+.folder-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.folder-panel .sheet-head {
+  margin-bottom: 0;
+}
+
+.folder-create {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.folder-create input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(9, 6, 20, 0.55);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.folder-create input::placeholder {
+  color: var(--muted-dim);
+}
+
+.folder-create input:focus {
+  outline: none;
+  border-color: rgba(245, 201, 78, 0.42);
+  box-shadow: 0 0 0 2px rgba(245, 201, 78, 0.12);
+}
+
+.folder-create-btn {
+  flex: none;
+  padding-inline: 18px;
+}
+
+.folder-manage-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  max-height: 46vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.folder-manage-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--line-soft);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.012));
+}
+
+.folder-manage-icon {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--muted-dim);
+}
+
+.folder-manage-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.folder-manage-name {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 2px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.folder-manage-name:focus {
+  outline: none;
+  color: var(--ink);
+  border-bottom-color: rgba(245, 201, 78, 0.4);
+}
+
+.folder-manage-count {
+  min-width: 22px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted-dim);
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.folder-manage-del {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted-dim);
+  transition: color 0.2s var(--ease), background 0.2s var(--ease);
+}
+
+.folder-manage-del svg {
+  width: 13px;
+  height: 13px;
+}
+
+.folder-manage-del:active {
+  color: var(--loss, #ff7d8d);
+  background: rgba(255, 125, 141, 0.1);
+}
+
+@media (hover: hover) {
+  .folder-manage-del:hover {
+    color: var(--loss, #ff7d8d);
+    background: rgba(255, 125, 141, 0.08);
+  }
+}
+
+.folder-manage-empty,
+.folder-manage-note {
+  margin: 0;
+  color: var(--muted-dim);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.folder-manage-note {
+  text-align: center;
+  opacity: 0.8;
 }
 
 @media (hover: hover) {
@@ -3180,7 +3371,8 @@ body.superfocus .foot {
 /* Focus owns the surface: even a stale edit flag can never paint a delete ×
    or an edit control on it. */
 body.superfocus .task-del,
-body.superfocus .edit-btn {
+body.superfocus .edit-btn,
+body.superfocus .folder-btn {
   display: none;
 }
 

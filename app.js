@@ -49,6 +49,11 @@
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<path d="m7 10 5 5 5-5"/></svg>';
 
+  var FOLDER_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h3.1l1.8 2h6.1A2.5 2.5 0 0 1 20 9.5v6a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 15.5Z"/></svg>';
+
   var DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
   var els = {
@@ -88,6 +93,16 @@
     nnCount: document.getElementById('nnCount'),
     addBtn: document.getElementById('addBtn'),
     editBtn: document.getElementById('editBtn'),
+    folderBtn: document.getElementById('folderBtn'),
+    folderSheet: document.getElementById('folderSheet'),
+    folderPanel: document.getElementById('folderPanel'),
+    folderVeil: document.getElementById('folderVeil'),
+    folderSheetClose: document.getElementById('folderSheetClose'),
+    folderCreateForm: document.getElementById('folderCreateForm'),
+    folderNewName: document.getElementById('folderNewName'),
+    folderError: document.getElementById('folderError'),
+    folderManageList: document.getElementById('folderManageList'),
+    folderManageEmpty: document.getElementById('folderManageEmpty'),
     viewToday: document.getElementById('viewToday'),
     viewCalendar: document.getElementById('viewCalendar'),
     viewAccount: document.getElementById('viewAccount'),
@@ -2268,13 +2283,25 @@
     }, 420);
   }
 
+  /* One day per tap: the arrows are a step, not a page. The strip slides only
+     when the open day crosses the edge of the visible week, so stepping inside
+     the same week simply moves the highlight. */
+  function weekStartKeyFor(key) {
+    var anchor = fromKey(key);
+    var weekStart = new Date(anchor);
+    weekStart.setDate(anchor.getDate() - anchor.getDay());
+    return keyOf(weekStart);
+  }
+
   function stepWeek(direction) {
     if (!direction || superfocusOn()) return;
     /* Both directions are open: past days stay reviewable and future days can
-       hold a plan. The same weekday stays in view as the strip pages. */
-    selectedKey = shiftKey(selectedKey, direction * 7);
+       hold a plan. Planning tomorrow is one tap away. */
+    var before = weekStartKeyFor(selectedKey);
+    selectedKey = shiftKey(selectedKey, direction);
+    var after = weekStartKeyFor(selectedKey);
     renderAll();
-    animateWeekStrip(direction);
+    if (after !== before) animateWeekStrip(direction);
   }
 
   function bindWeekNav() {
@@ -2674,7 +2701,7 @@
 
   /* ----------------------------- task folders ---------------------------- */
 
-  function folderGroupItems(items) {
+  function folderGroupItems(items, includeEmpty) {
     var known = {};
     state.folders.forEach(function (folder) { known[folder.id] = true; });
 
@@ -2688,7 +2715,14 @@
       var grouped = items.filter(function (task) {
         return task.folderId === folder.id;
       });
-      if (grouped.length) groups.push({ folder: folder, items: grouped });
+      /* An empty folder still paints in Ideal Day, so it is a visible drop
+         target the moment it is created. A folder that only holds habits is
+         not echoed here — it already lives in Non-Negotiables. */
+      if (grouped.length) {
+        groups.push({ folder: folder, items: grouped });
+      } else if (includeEmpty && !folderTaskCount(folder.id, selectedKey)) {
+        groups.push({ folder: folder, items: [] });
+      }
     });
     return { ungrouped: ungrouped, groups: groups };
   }
@@ -2757,9 +2791,9 @@
     return group;
   }
 
-  function fillList(listEl, items, emptyEl, flash) {
+  function fillList(listEl, items, emptyEl, flash, includeEmptyFolders) {
     listEl.textContent = '';
-    var grouped = folderGroupItems(items);
+    var grouped = folderGroupItems(items, includeEmptyFolders);
     grouped.ungrouped.forEach(function (task) {
       listEl.appendChild(buildCard(task, flash));
     });
@@ -2787,8 +2821,12 @@
     return group ? (group.dataset.folderId || '') : '';
   }
 
+  function listRootFor(listName) {
+    return listName === 'non-negotiables' ? els.nnList : els.planList;
+  }
+
   function findTaskContainer(listName, folderId) {
-    var root = listName === 'non-negotiables' ? els.nnList : els.planList;
+    var root = listRootFor(listName);
     if (!root) return null;
     if (!folderId) return root;
     var groups = root.querySelectorAll('.task-folder');
@@ -2800,22 +2838,82 @@
     return null;
   }
 
+  /* Every place a row can land in this list: the ungrouped tail and each
+     folder's own list, in the order they appear on screen. */
+  function listContainers(listName) {
+    var root = listRootFor(listName);
+    var out = [];
+    if (!root) return out;
+    out.push({ container: root, folderId: '', group: null });
+    var groups = root.querySelectorAll('.task-folder');
+    for (var i = 0; i < groups.length; i += 1) {
+      var list = groups[i].querySelector('.task-folder-list');
+      if (!list) continue;
+      out.push({
+        container: list,
+        folderId: groups[i].dataset.folderId || '',
+        group: groups[i]
+      });
+    }
+    return out;
+  }
+
+  /* The pointer decides the destination: a folder head or body files the row
+     into that folder, anything else returns it to the ungrouped list. */
+  function dropZoneAt(listName, x, y, cardId, rects) {
+    var root = listRootFor(listName);
+    if (!root) return null;
+    var el = document.elementFromPoint(x, y);
+    if (!el || !root.contains(el)) return null;
+
+    function insertIndex(container) {
+      var index = 0;
+      taskCardsIn(container).forEach(function (item) {
+        if (item.dataset.id === cardId) return;
+        var rect = rects[item.dataset.id] || item.getBoundingClientRect();
+        if (y > rect.top + rect.height / 2) index += 1;
+      });
+      return index;
+    }
+
+    var group = el.closest ? el.closest('.task-folder') : null;
+    if (group && root.contains(group)) {
+      var list = group.querySelector('.task-folder-list');
+      if (!list) return null;
+      var collapsed = group.classList.contains('is-collapsed');
+      return {
+        container: list,
+        folderId: group.dataset.folderId || '',
+        group: group,
+        index: collapsed ? taskCardsIn(list).length : insertIndex(list)
+      };
+    }
+
+    return { container: root, folderId: '', group: null, index: insertIndex(root) };
+  }
+
   function startTaskDrag(event, card, listName, dayKey) {
     if (taskDrag || superfocusOn()) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     var container = card.parentNode;
-    var cards = taskCardsIn(container);
-    if (cards.length < 2) return;
+    var containers = listContainers(listName);
+    var allCards = [];
+    containers.forEach(function (zone) {
+      zone.cards = taskCardsIn(zone.container);
+      allCards = allCards.concat(zone.cards);
+    });
+    if (!allCards.length) return;
 
     event.preventDefault();
     event.stopPropagation();
 
     var rects = {};
-    cards.forEach(function (item) {
+    allCards.forEach(function (item) {
       rects[item.dataset.id] = item.getBoundingClientRect();
     });
 
     var folderGroup = container.closest ? container.closest('.task-folder') : null;
+    var ownIndex = taskCardsIn(container).indexOf(card);
     taskDrag = {
       pointerId: event.pointerId,
       startY: event.clientY,
@@ -2825,10 +2923,15 @@
       listName: listName,
       dayKey: dayKey,
       folderId: containerFolderId(container),
-      cards: cards,
+      containers: containers,
+      cards: taskCardsIn(container),
       rects: rects,
-      oldIndex: cards.indexOf(card),
-      targetIndex: cards.indexOf(card),
+      oldIndex: ownIndex,
+      targetIndex: ownIndex,
+      targetContainer: container,
+      targetFolderId: containerFolderId(container),
+      targetGroup: folderGroup,
+      targetCollapsed: false,
       shift: 0,
       dragging: false
     };
@@ -2836,6 +2939,27 @@
     window.addEventListener('pointermove', onTaskDragMove, { passive: false });
     window.addEventListener('pointerup', finishTaskDrag, { passive: false });
     window.addEventListener('pointercancel', cancelTaskDrag, { passive: false });
+  }
+
+  function applyDragOffsets(drag) {
+    drag.containers.forEach(function (zone) {
+      taskCardsIn(zone.container).forEach(function (item, index) {
+        if (item === drag.card) return;
+        var offset = 0;
+        if (zone.container === drag.container && drag.targetContainer === drag.container) {
+          if (drag.oldIndex < drag.targetIndex && index > drag.oldIndex && index <= drag.targetIndex) {
+            offset = -drag.shift;
+          } else if (drag.oldIndex > drag.targetIndex && index >= drag.targetIndex && index < drag.oldIndex) {
+            offset = drag.shift;
+          }
+        } else if (zone.container === drag.container) {
+          if (index > drag.oldIndex) offset = -drag.shift;
+        } else if (zone.container === drag.targetContainer) {
+          if (index >= drag.targetIndex) offset = drag.shift;
+        }
+        item.style.transform = offset ? 'translateY(' + offset + 'px)' : '';
+      });
+    });
   }
 
   function onTaskDragMove(event) {
@@ -2848,32 +2972,34 @@
       drag.dragging = true;
       drag.shift = drag.rects[drag.card.dataset.id].height + DRAG_GAP;
       drag.card.classList.add('is-dragging');
-      drag.container.classList.add('is-reordering');
+      /* The lifted card must not answer elementFromPoint, or it would hide the
+         folder it is being dropped onto. */
+      drag.card.style.pointerEvents = 'none';
+      drag.containers.forEach(function (zone) {
+        zone.container.classList.add('is-reordering');
+      });
       if (drag.folderGroup) drag.folderGroup.classList.add('is-dragging');
     }
     if (event.cancelable) event.preventDefault();
 
-    var cardRect = drag.rects[drag.card.dataset.id];
-    var centerY = cardRect.top + cardRect.height / 2 + dy;
-    var before = 0;
-    drag.cards.forEach(function (item) {
-      if (item === drag.card) return;
-      var rect = drag.rects[item.dataset.id];
-      if (centerY > rect.top + rect.height / 2) before += 1;
-    });
-    drag.targetIndex = before;
+    var zone = dropZoneAt(drag.listName, event.clientX, event.clientY,
+      drag.card.dataset.id, drag.rects);
+    if (zone) {
+      drag.targetContainer = zone.container;
+      drag.targetFolderId = zone.folderId;
+      drag.targetGroup = zone.group;
+      drag.targetIndex = zone.index;
+      drag.targetCollapsed = !!(zone.group &&
+        zone.group.classList.contains('is-collapsed'));
+    }
 
     drag.card.style.transform = 'translateY(' + dy + 'px) scale(1.012)';
+    applyDragOffsets(drag);
 
-    drag.cards.forEach(function (item, index) {
-      if (item === drag.card) return;
-      var offset = 0;
-      if (drag.oldIndex < drag.targetIndex && index > drag.oldIndex && index <= drag.targetIndex) {
-        offset = -drag.shift;
-      } else if (drag.oldIndex > drag.targetIndex && index >= drag.targetIndex && index < drag.oldIndex) {
-        offset = drag.shift;
-      }
-      item.style.transform = offset ? 'translateY(' + offset + 'px)' : '';
+    drag.containers.forEach(function (item) {
+      if (!item.group) return;
+      item.group.classList.toggle('is-drop-target',
+        item.group === drag.targetGroup && !!drag.targetFolderId);
     });
   }
 
@@ -2882,12 +3008,17 @@
     window.removeEventListener('pointerup', finishTaskDrag);
     window.removeEventListener('pointercancel', cancelTaskDrag);
     if (!drag) return;
-    drag.cards.forEach(function (item) {
-      item.classList.remove('is-dragging');
-      item.style.transform = '';
-      item.style.transition = '';
+    drag.containers.forEach(function (zone) {
+      zone.container.classList.remove('is-reordering');
+      taskCardsIn(zone.container).forEach(function (item) {
+        item.classList.remove('is-dragging');
+        item.style.transform = '';
+        item.style.transition = '';
+        item.style.pointerEvents = '';
+      });
+      if (zone.group) zone.group.classList.remove('is-drop-target');
     });
-    drag.container.classList.remove('is-reordering');
+    drag.card.style.pointerEvents = '';
     if (drag.folderGroup) drag.folderGroup.classList.remove('is-dragging');
   }
 
@@ -2909,22 +3040,89 @@
       return;
     }
 
-    var oldOrder = drag.cards.map(function (item) { return item.dataset.id; });
-    var oldRects = {};
-    drag.cards.forEach(function (item) {
-      oldRects[item.dataset.id] = item.getBoundingClientRect();
+    var oldRects = drag.rects;
+    var cardId = drag.card.dataset.id;
+    var movedFolders = drag.targetContainer !== drag.container;
+
+    if (!movedFolders) {
+      var oldOrder = taskCardsIn(drag.container).map(function (item) {
+        return item.dataset.id;
+      });
+      var newOrder = oldOrder.filter(function (id) { return id !== cardId; });
+      newOrder.splice(drag.targetIndex, 0, cardId);
+      var changed = newOrder.join('|') !== oldOrder.join('|');
+      cleanTaskDrag(drag);
+      if (!changed) return;
+
+      reorderTaskGroup(drag.listName, drag.dayKey, newOrder);
+      renderAll();
+      settleReorderedCards(drag.listName, oldRects);
+      return;
+    }
+
+    var targetCards = taskCardsIn(drag.targetContainer).filter(function (item) {
+      return item.dataset.id !== cardId;
     });
+    var anchor = targetCards[drag.targetIndex] || null;
+    var beforeId = anchor ? anchor.dataset.id : '';
+    var afterId = !beforeId && drag.targetIndex > 0 && targetCards[drag.targetIndex - 1]
+      ? targetCards[drag.targetIndex - 1].dataset.id
+      : '';
 
-    var newOrder = oldOrder.filter(function (id) { return id !== drag.card.dataset.id; });
-    newOrder.splice(drag.targetIndex, 0, drag.card.dataset.id);
+    /* A file lands visible: a folded destination opens as the row arrives. */
+    var targetFolder = drag.targetFolderId ? folderById(drag.targetFolderId) : null;
+    if (targetFolder && drag.targetCollapsed) targetFolder.collapsed = false;
+    var movedFolderId = drag.targetFolderId;
 
-    var changed = newOrder.join('|') !== oldOrder.join('|');
     cleanTaskDrag(drag);
-    if (!changed) return;
-
-    reorderTaskGroup(drag.listName, drag.dayKey, newOrder);
+    moveTaskToContainer(drag.listName, drag.dayKey, cardId, movedFolderId,
+      beforeId, afterId);
     renderAll();
-    settleReorderedCards(drag.listName, drag.folderId, oldRects);
+    settleReorderedCards(drag.listName, oldRects);
+    vibrate(6);
+    if (targetFolder) toast('Filed in ' + targetFolder.title);
+    else toast('Removed from folder');
+  }
+
+  /* Cross-folder moves rewrite the folder link and the order in one pass, so
+     the row keeps its place inside its new group and survives a reload. */
+  function moveTaskToContainer(listName, dayKey, cardId, folderId, beforeId, afterId) {
+    function rehome(array) {
+      var index = -1;
+      for (var i = 0; i < array.length; i += 1) {
+        if (array[i].id === cardId) { index = i; break; }
+      }
+      if (index === -1) return false;
+
+      var task = array.splice(index, 1)[0];
+      task.folderId = folderId;
+
+      var at = -1;
+      if (beforeId) {
+        for (var j = 0; j < array.length; j += 1) {
+          if (array[j].id === beforeId) { at = j; break; }
+        }
+      } else if (afterId) {
+        for (var k = 0; k < array.length; k += 1) {
+          if (array[k].id === afterId) { at = k + 1; break; }
+        }
+      }
+      if (at === -1) at = array.length;
+      array.splice(at, 0, task);
+      return true;
+    }
+
+    if (dayKey >= todayKey) rehome(state.tasks);
+
+    if (dayKey === todayKey) {
+      syncTodaySnapshot();
+    } else {
+      var record = state.days[dayKey];
+      if (!record) record = state.days[dayKey] = { items: [], done: [] };
+      if (!Array.isArray(record.items)) record.items = [];
+      rehome(record.items);
+    }
+    save();
   }
 
   /* Replace only the slots the moved group already owns, so the other list
@@ -2963,30 +3161,33 @@
     save();
   }
 
-  function settleReorderedCards(listName, folderId, oldRects) {
-    var container = findTaskContainer(listName, folderId);
-    if (!container) return;
-    taskCardsIn(container).forEach(function (card) {
-      var previous = oldRects[card.dataset.id];
-      if (!previous) return;
-      var next = card.getBoundingClientRect();
-      var delta = previous.top - next.top;
-      if (!delta) return;
+  /* FLIP across every container in the list: a row that changed folders flies
+     from where it was lifted to where it landed, while the rows it displaced
+     glide apart. */
+  function settleReorderedCards(listName, oldRects) {
+    listContainers(listName).forEach(function (zone) {
+      taskCardsIn(zone.container).forEach(function (card) {
+        var previous = oldRects[card.dataset.id];
+        if (!previous) return;
+        var next = card.getBoundingClientRect();
+        var delta = previous.top - next.top;
+        if (!delta) return;
 
-      card.style.transition = 'none';
-      card.style.transform = 'translateY(' + delta + 'px)';
-      void card.offsetHeight;
-      window.requestAnimationFrame(function () {
-        card.style.transition = '';
+        card.style.transition = 'none';
+        card.style.transform = 'translateY(' + delta + 'px)';
+        void card.offsetHeight;
         window.requestAnimationFrame(function () {
-          card.style.transform = '';
+          card.style.transition = '';
+          window.requestAnimationFrame(function () {
+            card.style.transform = '';
+          });
         });
+        window.setTimeout(function () {
+          if (card.classList.contains('is-dragging')) return;
+          card.style.transition = '';
+          card.style.transform = '';
+        }, 320);
       });
-      window.setTimeout(function () {
-        if (card.classList.contains('is-dragging')) return;
-        card.style.transition = '';
-        card.style.transform = '';
-      }, 320);
     });
   }
 
@@ -3010,7 +3211,7 @@
     var folderId = containerFolderId(container);
     reorderTaskGroup(listName, card.dataset.dayKey, order);
     renderAll();
-    settleReorderedCards(listName, folderId, oldRects);
+    settleReorderedCards(listName, oldRects);
 
     var fresh = findTaskContainer(listName, folderId);
     var focusTarget = null;
@@ -3036,8 +3237,8 @@
       return t.recurring && !t.programId && t.habitActive !== false;
     });
 
-    fillList(els.planList, plan, els.planEmpty, flash);
-    fillList(els.nnList, activeHabits, els.nnEmpty, flash);
+    fillList(els.planList, plan, els.planEmpty, flash, true);
+    fillList(els.nnList, activeHabits, els.nnEmpty, flash, false);
 
     function countLabel(list, noun) {
       var done = list.filter(function (t) { return isDone(t.id, selectedKey); }).length;
@@ -3413,6 +3614,7 @@
     renderProgress();
     renderRestState();
     renderLists(flash);
+    if (els.folderSheet && !els.folderSheet.hidden) renderFolderManager();
     renderCalendar();
     renderAccount();
 
@@ -3529,6 +3731,157 @@
         if (els.fieldFolderName.value.trim()) clearError();
       });
     }
+  }
+
+  /* --------------------------- folder manager ---------------------------- */
+
+  /* The header button opens a lightweight manager, so folders can be created,
+     renamed or removed without opening a task form first. */
+  function folderTaskCount(folderId, key) {
+    return dayItems(key).filter(function (task) {
+      return task.folderId === folderId;
+    }).length;
+  }
+
+  function renderFolderManager() {
+    if (!els.folderManageList) return;
+    els.folderManageList.textContent = '';
+
+    state.folders.forEach(function (folder) {
+      var row = document.createElement('li');
+      row.className = 'folder-manage-row';
+      row.dataset.folderId = folder.id;
+
+      var icon = makeEl('span', 'folder-manage-icon');
+      icon.innerHTML = FOLDER_SVG;
+
+      var name = document.createElement('input');
+      name.type = 'text';
+      name.className = 'folder-manage-name';
+      name.value = folder.title;
+      name.dir = 'auto';
+      name.maxLength = MAX_TITLE;
+      name.setAttribute('aria-label', 'Rename ' + folder.title);
+
+      var commit = function () {
+        var next = trimText(name.value, MAX_TITLE);
+        if (!next) {
+          name.value = folder.title;
+          return;
+        }
+        var duplicate = folderByName(next);
+        if (duplicate && duplicate.id !== folder.id) {
+          name.value = folder.title;
+          toast('A folder with that name already exists');
+          return;
+        }
+        if (next === folder.title) return;
+        folder.title = next;
+        save();
+        renderAll();
+        renderFolderManager();
+      };
+      name.addEventListener('change', commit);
+      name.addEventListener('blur', commit);
+      name.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        name.blur();
+      });
+
+      var count = makeEl('span', 'folder-manage-count',
+        String(folderTaskCount(folder.id, selectedKey)));
+      count.setAttribute('aria-hidden', 'true');
+      count.title = 'Tasks on this day';
+
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'folder-manage-del';
+      del.setAttribute('aria-label', 'Delete ' + folder.title);
+      del.innerHTML = X_SVG;
+      del.addEventListener('click', function () { deleteFolder(folder); });
+
+      row.appendChild(icon);
+      row.appendChild(name);
+      row.appendChild(count);
+      row.appendChild(del);
+      els.folderManageList.appendChild(row);
+    });
+
+    if (els.folderManageEmpty) els.folderManageEmpty.hidden = state.folders.length > 0;
+  }
+
+  function createFolderFromSheet() {
+    var title = trimText(els.folderNewName ? els.folderNewName.value : '', MAX_TITLE);
+    if (!title) {
+      els.folderError.textContent = 'Name the folder first.';
+      els.folderError.hidden = false;
+      if (els.folderNewName) els.folderNewName.focus();
+      return;
+    }
+
+    var existing = folderByName(title);
+    if (existing) {
+      if (els.folderNewName) els.folderNewName.value = '';
+      els.folderError.hidden = true;
+      toast('That folder already exists');
+      return;
+    }
+
+    state.folders.push({ id: uid(), title: title, collapsed: false });
+    if (els.folderNewName) els.folderNewName.value = '';
+    els.folderError.hidden = true;
+    save();
+    renderAll();
+    renderFolderManager();
+    vibrate(6);
+    toast('✓ Folder created');
+  }
+
+  /* Deleting a folder never deletes its work: tasks simply return to the
+     ungrouped part of their day. */
+  function deleteFolder(folder) {
+    askDelete('folder', folder.title, function () {
+      state.folders = state.folders.filter(function (item) {
+        return item.id !== folder.id;
+      });
+      state.tasks.forEach(function (task) {
+        if (task.folderId === folder.id) task.folderId = '';
+      });
+      Object.keys(state.days || {}).forEach(function (key) {
+        var record = state.days[key];
+        if (!record || !Array.isArray(record.items)) return;
+        record.items.forEach(function (item) {
+          if (item.folderId === folder.id) item.folderId = '';
+        });
+      });
+      save();
+      renderAll();
+      renderFolderManager();
+      toast('Folder removed · tasks ungrouped');
+    });
+  }
+
+  function openFolderSheet() {
+    if (!els.folderSheet || superfocusOn()) return;
+    els.folderError.hidden = true;
+    if (els.folderNewName) els.folderNewName.value = '';
+    renderFolderManager();
+    els.folderSheet.hidden = false;
+    document.body.classList.add('sheet-open');
+
+    var finePointer = window.matchMedia && window.matchMedia('(pointer: fine)').matches;
+    if (finePointer) {
+      window.setTimeout(function () {
+        if (!els.folderSheet.hidden && els.folderNewName) els.folderNewName.focus();
+      }, 60);
+    }
+  }
+
+  function closeFolderSheet() {
+    if (!els.folderSheet) return;
+    els.folderSheet.hidden = true;
+    if (els.sheet.hidden) document.body.classList.remove('sheet-open');
   }
 
   function openTaskSheet(task) {
@@ -3685,6 +4038,10 @@
     habit: {
       title: 'Delete this non-negotiable?',
       note: 'It leaves that day’s list; other days keep their own ticks.'
+    },
+    folder: {
+      title: 'Delete this folder?',
+      note: 'Its tasks stay in your day, just ungrouped.'
     }
   };
 
@@ -3887,6 +4244,23 @@
     if (editMode) toast('Tap × to delete, or a task to edit');
   });
 
+  if (els.folderBtn) {
+    els.folderBtn.addEventListener('click', openFolderSheet);
+  }
+  if (els.folderCreateForm) {
+    els.folderCreateForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      createFolderFromSheet();
+    });
+  }
+  if (els.folderNewName) {
+    els.folderNewName.addEventListener('input', function () {
+      if (els.folderNewName.value.trim()) els.folderError.hidden = true;
+    });
+  }
+  if (els.folderSheetClose) els.folderSheetClose.addEventListener('click', closeFolderSheet);
+  if (els.folderVeil) els.folderVeil.addEventListener('click', closeFolderSheet);
+
   Array.prototype.forEach.call(els.tabbar.querySelectorAll('.tab'), function (tab) {
     tab.addEventListener('click', function () {
       setView(tab.dataset.view);
@@ -3951,6 +4325,7 @@
     if (event.key !== 'Escape') return;
     if (!els.confirm.hidden) closeConfirm(true);
     else if (!els.sheet.hidden) closeSheet();
+    else if (els.folderSheet && !els.folderSheet.hidden) closeFolderSheet();
     else if (superfocusOn()) stopSuperfocus();
   });
 
@@ -4123,7 +4498,7 @@
     var hadController = !!navigator.serviceWorker.controller;
     var swReloaded = false;
     var shellModalOpen = function () {
-      return [els.sheet, els.confirm].some(function (el) {
+      return [els.sheet, els.folderSheet, els.confirm].some(function (el) {
         return el && !el.hidden;
       });
     };
