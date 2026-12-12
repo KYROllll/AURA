@@ -37,6 +37,18 @@
     '<path d="M4 20h4.2L19 9.2a2.1 2.1 0 0 0 0-3l-1.2-1.2a2.1 2.1 0 0 0-3 0L4 15.8V20Z"/>' +
     '<path d="m13.6 6.4 4 4"/></svg>';
 
+  /* A quiet three-line grip, low-contrast grey so it reads as an affordance
+     without competing with the task itself. */
+  var GRIP_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+    'stroke-linecap="round" aria-hidden="true">' +
+    '<path d="M5 8.5h14M5 12h14M5 15.5h14"/></svg>';
+
+  var CHEVRON_SVG =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="m7 10 5 5 5-5"/></svg>';
+
   var DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
   var els = {
@@ -113,6 +125,9 @@
     fieldTitle: document.getElementById('fieldTitle'),
     fieldWhy: document.getElementById('fieldWhy'),
     fieldTime: document.getElementById('fieldTime'),
+    fieldFolder: document.getElementById('fieldFolder'),
+    fieldFolderNameRow: document.getElementById('fieldFolderNameRow'),
+    fieldFolderName: document.getElementById('fieldFolderName'),
     formError: document.getElementById('formError'),
     labelTitle: document.getElementById('labelTitle'),
     labelWhy: document.getElementById('labelWhy'),
@@ -908,6 +923,7 @@
       v: 3,
       view: 'today',
       tasks: seedTasks(),
+      folders: [],
       days: {},
       restDays: {},
       programs: seedPrograms(),
@@ -948,7 +964,8 @@
       date: recurring ? '' : date,
       key: trimText(raw.key, 80) || streakKeyFor(title),
       programId: typeof raw.programId === 'string' ? raw.programId : '',
-      programItem: trimText(raw.programItem, MAX_TITLE)
+      programItem: trimText(raw.programItem, MAX_TITLE),
+      folderId: typeof raw.folderId === 'string' ? raw.folderId : ''
     };
   }
 
@@ -969,7 +986,21 @@
       key: trimText(raw.key, 80) || streakKeyFor(title),
       programId: typeof raw.programId === 'string' ? raw.programId : '',
       programItem: trimText(raw.programItem, MAX_TITLE),
-      programTitle: trimText(raw.programTitle, MAX_TITLE)
+      programTitle: trimText(raw.programTitle, MAX_TITLE),
+      folderId: typeof raw.folderId === 'string' ? raw.folderId : ''
+    };
+  }
+
+  /* Folders are a light, account-wide grouping: a title, an order (the array
+     itself) and whether the list inside is folded away. */
+  function normalizeFolder(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var title = trimText(raw.title || raw.name, MAX_TITLE);
+    if (!title) return null;
+    return {
+      id: typeof raw.id === 'string' && raw.id ? raw.id : uid(),
+      title: title,
+      collapsed: !!raw.collapsed
     };
   }
 
@@ -997,6 +1028,20 @@
   function normalizeState(raw) {
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tasks)) return null;
 
+    /* The folder array is the folder order. Unknown or duplicate ids are
+       repaired here, never trusted into a render. */
+    var folders = [];
+    var folderIds = {};
+    if (Array.isArray(raw.folders)) {
+      raw.folders.forEach(function (item) {
+        var folder = normalizeFolder(item);
+        if (!folder) return;
+        if (folderIds[folder.id]) folder.id = uid();
+        folderIds[folder.id] = true;
+        folders.push(folder);
+      });
+    }
+
     var tasks = [];
     var seen = {};
     raw.tasks.forEach(function (item) {
@@ -1004,6 +1049,11 @@
       if (!task) return;
       if (seen[task.id]) task.id = uid();
       seen[task.id] = true;
+      /* A folder link that points nowhere (or a program item, which is owned
+         by its track) simply falls back to the ungrouped list. */
+      if (task.programId || (task.folderId && !folderIds[task.folderId])) {
+        task.folderId = '';
+      }
       tasks.push(task);
     });
 
@@ -1045,6 +1095,9 @@
           if (!item) return;
           if (ids[item.id]) item.id = uid();
           ids[item.id] = true;
+          if (item.programId || (item.folderId && !folderIds[item.folderId])) {
+            item.folderId = '';
+          }
           items.push(item);
         });
         var done = [];
@@ -1092,7 +1145,8 @@
             key: taskKey(task),
             programId: task.programId,
             programItem: task.programItem,
-            programTitle: ''
+            programTitle: '',
+            folderId: task.folderId || ''
           };
           byId[item.id] = true;
           items.push(item);
@@ -1133,6 +1187,7 @@
         ? raw.view
         : 'today',
       tasks: tasks,
+      folders: folders,
       days: days,
       restDays: restDays,
       programs: programs,
@@ -1388,7 +1443,6 @@
     cloud.applying = true;
     state = next;
     view = state.view;
-    if (selectedKey > todayKey) selectedKey = todayKey;
     persistLocal();
     cloud.applying = false;
     renderAll();
@@ -1726,6 +1780,23 @@
     return null;
   }
 
+  function folderById(id) {
+    if (!id) return null;
+    for (var i = 0; i < state.folders.length; i++) {
+      if (state.folders[i].id === id) return state.folders[i];
+    }
+    return null;
+  }
+
+  function folderByName(title) {
+    var key = trimText(title, MAX_TITLE).toLowerCase();
+    if (!key) return null;
+    for (var i = 0; i < state.folders.length; i++) {
+      if (state.folders[i].title.toLowerCase() === key) return state.folders[i];
+    }
+    return null;
+  }
+
   function taskActiveOn(task, key) {
     if (task.programId) return programCoversDay(programById(task.programId), key);
     /* Only non-negotiables recur. A regular task lives on its own date. */
@@ -1748,7 +1819,8 @@
       key: taskKey(task),
       programId: task.programId || '',
       programItem: task.programItem || '',
-      programTitle: p ? p.title : (task.programTitle || '')
+      programTitle: p ? p.title : (task.programTitle || ''),
+      folderId: task.folderId || ''
     };
   }
 
@@ -2095,9 +2167,10 @@
       btn.className = 'wk';
       btn.dataset.key = key;
 
+      var future = key > todayKey;
       if (key === todayKey) btn.classList.add('is-today');
+      else if (future) btn.classList.add('is-future');
       if (key === selectedKey) btn.classList.add('is-selected');
-      if (key > todayKey) btn.disabled = true;
 
       var day = makeEl('span', 'wk-day',
         d.toLocaleDateString(undefined, { weekday: 'short' }).replace(/\.$/, ''));
@@ -2114,7 +2187,10 @@
         dot.classList.add('is-rest');
         dot.textContent = '☾';
       } else if (result.total) {
-        if (key < todayKey) {
+        if (future) {
+          /* A future day is still a plan: a quiet gold ring, never a verdict. */
+          dot.classList.add('is-scheduled');
+        } else if (key < todayKey) {
           if (result.won) {
             dot.classList.add('is-check');
             dot.textContent = '✓';
@@ -2132,6 +2208,10 @@
       });
       if (result.rest) {
         label += ' — rest day, streak frozen';
+      } else if (future) {
+        label += result.total
+          ? ' — planned, ' + result.total + (result.total === 1 ? ' task' : ' tasks')
+          : ' — nothing planned yet';
       } else if (key < todayKey && result.total) {
         label += ' — closed, ' + (result.won ? 'win' : 'loss') +
           ', ' + result.done + ' of ' + result.total;
@@ -2159,22 +2239,19 @@
       els.weekStrip.appendChild(btn);
     }
 
-    renderWeekNav(weekStart);
+    renderWeekNav();
   }
 
-  /* Paging is explicit: two quiet arrows flank the strip. The forward one
-     dims out at the current week, since the app never opens a future day. */
-  function renderWeekNav(weekStart) {
+  /* Paging is explicit: two quiet arrows flank the strip. Forward paging keeps
+     going into planned weeks, so a future date can be opened just like any
+     other; only Superfocus locks the arrows. */
+  function renderWeekNav() {
     if (!els.weekPrev || !els.weekNext) return;
     var locked = superfocusOn();
-    var day = fromKey(todayKey);
-    var currentWeekStart = shiftKey(todayKey, -day.getDay());
-    var atCurrentWeek = keyOf(weekStart) >= currentWeekStart;
-
     els.weekPrev.disabled = locked;
-    els.weekNext.disabled = locked || atCurrentWeek;
+    els.weekNext.disabled = locked;
     els.weekPrev.setAttribute('aria-disabled', locked ? 'true' : 'false');
-    els.weekNext.setAttribute('aria-disabled', locked || atCurrentWeek ? 'true' : 'false');
+    els.weekNext.setAttribute('aria-disabled', locked ? 'true' : 'false');
   }
 
   /* The new week slides in from the side it came from, so the strip reads as
@@ -2193,14 +2270,9 @@
 
   function stepWeek(direction) {
     if (!direction || superfocusOn()) return;
-    var next = shiftKey(selectedKey, direction * 7);
-    /* No future weeks: a forward step that would cross today lands on today,
-       which also keeps the same weekday visible when that day has passed. */
-    if (next > todayKey) {
-      if (direction < 0) return;
-      next = todayKey;
-    }
-    selectedKey = next;
+    /* Both directions are open: past days stay reviewable and future days can
+       hold a plan. The same weekday stays in view as the strip pages. */
+    selectedKey = shiftKey(selectedKey, direction * 7);
     renderAll();
     animateWeekStrip(direction);
   }
@@ -2253,19 +2325,24 @@
     var pct = result.pct;
     var empty = result.empty;
     var rest = result.rest;
+    /* A future day is a canvas, not a verdict: it never wears the red/green
+       language of a day that has already been lived. */
+    var future = selectedKey > todayKey;
     var color = rest ? '#b9a7f5'
-      : empty ? '#8d879b'
-        : pct >= WON_AT ? '#34d399' : pct >= 34 ? '#fbbf24' : '#ff6b6b';
+      : future ? (empty ? '#8d879b' : '#ffe49a')
+        : empty ? '#8d879b'
+          : pct >= WON_AT ? '#34d399' : pct >= 34 ? '#fbbf24' : '#ff6b6b';
     var glow = rest ? 'rgba(139, 92, 246, 0.22)'
-      : empty ? 'rgba(141, 135, 155, 0.14)'
-        : pct >= WON_AT
-          ? 'rgba(34, 197, 94, 0.24)'
-          : pct >= 34 ? 'rgba(245, 158, 11, 0.2)' : 'rgba(239, 68, 68, 0.2)';
+      : future ? (empty ? 'rgba(141, 135, 155, 0.14)' : 'rgba(245, 201, 78, 0.18)')
+        : empty ? 'rgba(141, 135, 155, 0.14)'
+          : pct >= WON_AT
+            ? 'rgba(34, 197, 94, 0.24)'
+            : pct >= 34 ? 'rgba(245, 158, 11, 0.2)' : 'rgba(239, 68, 68, 0.2)';
 
     els.progressPctNum.textContent = String(pct);
     els.progressPct.style.color = color;
     els.progressDate.textContent =
-      (selectedKey === todayKey ? 'Today · ' : '') +
+      (selectedKey === todayKey ? 'Today · ' : future ? 'Ahead · ' : '') +
       fromKey(selectedKey).toLocaleDateString(undefined, {
         weekday: 'long', month: 'short', day: 'numeric'
       });
@@ -2287,6 +2364,11 @@
     if (rest) {
       els.scaleStatus.textContent = 'Rest day · streak frozen';
       els.scaleStatus.classList.remove('is-win');
+    } else if (future) {
+      els.scaleStatus.textContent = empty
+        ? 'Nothing planned · add a task'
+        : 'Planning ahead · ' + total + (total === 1 ? ' task' : ' tasks');
+      els.scaleStatus.classList.remove('is-win');
     } else if (empty) {
       els.scaleStatus.textContent = 'Nothing scheduled · neutral day';
       els.scaleStatus.classList.remove('is-win');
@@ -2304,9 +2386,21 @@
     if (els.progressCount) {
       var need = Math.max(0, winTarget(total) - done);
       els.progressCount.hidden = rest;
-      els.progressCount.classList.toggle('is-won', won);
+      els.progressCount.classList.toggle('is-won', won && !future);
       els.progressCount.classList.toggle('is-empty', empty);
-      if (empty) {
+      if (future) {
+        if (empty) {
+          els.progressTargetText.textContent = 'No tasks planned yet';
+          els.progressCount.setAttribute('aria-label', 'Nothing planned for this day yet');
+        } else {
+          els.progressTargetText.innerHTML =
+            '<b>' + total + '</b> ' + (total === 1 ? 'task' : 'tasks') + ' planned';
+          els.progressCount.setAttribute(
+            'aria-label',
+            total + (total === 1 ? ' task' : ' tasks') + ' planned for this day'
+          );
+        }
+      } else if (empty) {
         els.progressTargetText.textContent = 'No tasks scheduled';
         els.progressCount.setAttribute('aria-label', 'Nothing scheduled, no win target');
       } else if (won) {
@@ -2322,18 +2416,24 @@
       }
     }
 
-    /* An empty day is neither won nor lost, and a rest day is deliberately
-       neither, so neither ever wears the LOSS badge. */
-    els.progressVerdict.textContent = rest ? 'REST' : empty ? 'CLEAR' : won ? 'WIN' : 'LOSS';
-    els.progressVerdict.dataset.state = rest ? 'rest' : empty ? 'clear' : won ? 'win' : 'loss';
+    /* An empty day is neither won nor lost, a rest day is deliberately
+       neither, and a future day is not judged at all until it arrives. */
+    els.progressVerdict.textContent = rest ? 'REST'
+      : future ? (empty ? 'OPEN' : 'PLANNED')
+        : empty ? 'CLEAR' : won ? 'WIN' : 'LOSS';
+    els.progressVerdict.dataset.state = rest ? 'rest'
+      : future ? 'future'
+        : empty ? 'clear' : won ? 'win' : 'loss';
     els.progressVerdict.setAttribute(
       'aria-label',
       rest
         ? 'Day status: rest day, no win or loss'
-        : empty
-          ? 'Day status: nothing scheduled'
-          : 'Day status: ' + (won ? 'WIN' : 'LOSS') + ' — ' + done + ' of ' + total +
-              ' tasks done, ' + WON_AT + '% needed to win'
+        : future
+          ? 'Day status: ' + (empty ? 'nothing planned yet' : total + ' tasks planned')
+          : empty
+            ? 'Day status: nothing scheduled'
+            : 'Day status: ' + (won ? 'WIN' : 'LOSS') + ' — ' + done + ' of ' + total +
+                ' tasks done, ' + WON_AT + '% needed to win'
     );
 
     if (els.restToggle) {
@@ -2357,6 +2457,10 @@
 
     if (rest) {
       els.topMeta.textContent = 'Rest day. Recovery is part of the plan.';
+    } else if (future) {
+      els.topMeta.textContent = total
+        ? 'Planning ahead · ' + total + (total === 1 ? ' task' : ' tasks') + '.'
+        : 'Planning ahead. Add tasks for this day.';
     } else if (selectedKey !== todayKey) {
       els.topMeta.textContent = total
         ? 'Reviewing an earlier day.'
@@ -2518,6 +2622,25 @@
       side.appendChild(del);
     }
 
+    /* The only drag surface on a row: tapping the body, the tick or the ×
+       keeps its own meaning, so a reorder can never start by accident. */
+    var grip = document.createElement('button');
+    grip.type = 'button';
+    grip.className = 'task-grip';
+    grip.setAttribute('aria-label', 'Reorder ' + task.title);
+    grip.setAttribute('title', 'Drag to reorder');
+    grip.innerHTML = GRIP_SVG;
+    grip.addEventListener('pointerdown', function (event) {
+      startTaskDrag(event, li, listName, cardKey);
+    });
+    grip.addEventListener('keydown', function (event) {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      moveTaskByKeyboard(li, event.key === 'ArrowUp' ? -1 : 1);
+    });
+    isolateRowControl(grip);
+    side.appendChild(grip);
+
     li.appendChild(check);
     li.appendChild(body);
     li.appendChild(side);
@@ -2549,13 +2672,359 @@
     }
   }
 
+  /* ----------------------------- task folders ---------------------------- */
+
+  function folderGroupItems(items) {
+    var known = {};
+    state.folders.forEach(function (folder) { known[folder.id] = true; });
+
+    var ungrouped = [];
+    items.forEach(function (task) {
+      if (!task.folderId || !known[task.folderId]) ungrouped.push(task);
+    });
+
+    var groups = [];
+    state.folders.forEach(function (folder) {
+      var grouped = items.filter(function (task) {
+        return task.folderId === folder.id;
+      });
+      if (grouped.length) groups.push({ folder: folder, items: grouped });
+    });
+    return { ungrouped: ungrouped, groups: groups };
+  }
+
+  function toggleFolder(groupEl, folder) {
+    var next = !folder.collapsed;
+    folder.collapsed = next;
+    groupEl.classList.toggle('is-collapsed', next);
+    var head = groupEl.querySelector('.folder-head');
+    var body = groupEl.querySelector('.folder-body');
+    if (head) {
+      head.setAttribute('aria-expanded', next ? 'false' : 'true');
+      head.title = next ? 'Expand folder' : 'Collapse folder';
+    }
+    if (body) {
+      body.setAttribute('aria-hidden', next ? 'true' : 'false');
+      body.inert = next;
+    }
+    save();
+    vibrate(4);
+  }
+
+  function buildFolderGroup(folder, items, flash) {
+    var group = document.createElement('li');
+    group.className = 'task-folder' + (folder.collapsed ? ' is-collapsed' : '');
+    group.dataset.folderId = folder.id;
+
+    var head = document.createElement('button');
+    head.type = 'button';
+    head.className = 'folder-head';
+    head.setAttribute('aria-expanded', folder.collapsed ? 'false' : 'true');
+    head.title = folder.collapsed ? 'Expand folder' : 'Collapse folder';
+
+    var chevron = makeEl('span', 'folder-chevron');
+    chevron.innerHTML = CHEVRON_SVG;
+    var title = makeEl('span', 'folder-title', folder.title);
+    title.dir = 'auto';
+    var count = makeEl('span', 'folder-count', String(items.length));
+    count.setAttribute('aria-hidden', 'true');
+
+    head.appendChild(chevron);
+    head.appendChild(title);
+    head.appendChild(count);
+    head.addEventListener('click', function (event) {
+      event.stopPropagation();
+      toggleFolder(group, folder);
+    });
+
+    var body = document.createElement('div');
+    body.className = 'folder-body';
+    body.setAttribute('aria-hidden', folder.collapsed ? 'true' : 'false');
+    body.inert = !!folder.collapsed;
+
+    var inner = document.createElement('div');
+    inner.className = 'folder-body-inner';
+    var list = document.createElement('ul');
+    list.className = 'task-list task-folder-list';
+    items.forEach(function (task) {
+      list.appendChild(buildCard(task, flash));
+    });
+    inner.appendChild(list);
+    body.appendChild(inner);
+
+    group.appendChild(head);
+    group.appendChild(body);
+    return group;
+  }
+
   function fillList(listEl, items, emptyEl, flash) {
     listEl.textContent = '';
-    items.forEach(function (task) {
+    var grouped = folderGroupItems(items);
+    grouped.ungrouped.forEach(function (task) {
       listEl.appendChild(buildCard(task, flash));
+    });
+    grouped.groups.forEach(function (group) {
+      listEl.appendChild(buildFolderGroup(group.folder, group.items, flash));
     });
     if (emptyEl) emptyEl.hidden = items.length > 0;
   }
+
+  /* --------------------------- drag reordering ---------------------------- */
+
+  var DRAG_GAP = 9;
+  var DRAG_THRESHOLD = 4;
+  var taskDrag = null;
+
+  function taskCardsIn(container) {
+    if (!container) return [];
+    return Array.prototype.filter.call(container.children, function (child) {
+      return child.classList && child.classList.contains('task-card');
+    });
+  }
+
+  function containerFolderId(container) {
+    var group = container && container.closest ? container.closest('.task-folder') : null;
+    return group ? (group.dataset.folderId || '') : '';
+  }
+
+  function findTaskContainer(listName, folderId) {
+    var root = listName === 'non-negotiables' ? els.nnList : els.planList;
+    if (!root) return null;
+    if (!folderId) return root;
+    var groups = root.querySelectorAll('.task-folder');
+    for (var i = 0; i < groups.length; i += 1) {
+      if ((groups[i].dataset.folderId || '') === folderId) {
+        return groups[i].querySelector('.task-folder-list');
+      }
+    }
+    return null;
+  }
+
+  function startTaskDrag(event, card, listName, dayKey) {
+    if (taskDrag || superfocusOn()) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    var container = card.parentNode;
+    var cards = taskCardsIn(container);
+    if (cards.length < 2) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    var rects = {};
+    cards.forEach(function (item) {
+      rects[item.dataset.id] = item.getBoundingClientRect();
+    });
+
+    var folderGroup = container.closest ? container.closest('.task-folder') : null;
+    taskDrag = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      card: card,
+      container: container,
+      folderGroup: folderGroup,
+      listName: listName,
+      dayKey: dayKey,
+      folderId: containerFolderId(container),
+      cards: cards,
+      rects: rects,
+      oldIndex: cards.indexOf(card),
+      targetIndex: cards.indexOf(card),
+      shift: 0,
+      dragging: false
+    };
+
+    window.addEventListener('pointermove', onTaskDragMove, { passive: false });
+    window.addEventListener('pointerup', finishTaskDrag, { passive: false });
+    window.addEventListener('pointercancel', cancelTaskDrag, { passive: false });
+  }
+
+  function onTaskDragMove(event) {
+    var drag = taskDrag;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    var dy = event.clientY - drag.startY;
+
+    if (!drag.dragging) {
+      if (Math.abs(dy) < DRAG_THRESHOLD) return;
+      drag.dragging = true;
+      drag.shift = drag.rects[drag.card.dataset.id].height + DRAG_GAP;
+      drag.card.classList.add('is-dragging');
+      drag.container.classList.add('is-reordering');
+      if (drag.folderGroup) drag.folderGroup.classList.add('is-dragging');
+    }
+    if (event.cancelable) event.preventDefault();
+
+    var cardRect = drag.rects[drag.card.dataset.id];
+    var centerY = cardRect.top + cardRect.height / 2 + dy;
+    var before = 0;
+    drag.cards.forEach(function (item) {
+      if (item === drag.card) return;
+      var rect = drag.rects[item.dataset.id];
+      if (centerY > rect.top + rect.height / 2) before += 1;
+    });
+    drag.targetIndex = before;
+
+    drag.card.style.transform = 'translateY(' + dy + 'px) scale(1.012)';
+
+    drag.cards.forEach(function (item, index) {
+      if (item === drag.card) return;
+      var offset = 0;
+      if (drag.oldIndex < drag.targetIndex && index > drag.oldIndex && index <= drag.targetIndex) {
+        offset = -drag.shift;
+      } else if (drag.oldIndex > drag.targetIndex && index >= drag.targetIndex && index < drag.oldIndex) {
+        offset = drag.shift;
+      }
+      item.style.transform = offset ? 'translateY(' + offset + 'px)' : '';
+    });
+  }
+
+  function cleanTaskDrag(drag) {
+    window.removeEventListener('pointermove', onTaskDragMove);
+    window.removeEventListener('pointerup', finishTaskDrag);
+    window.removeEventListener('pointercancel', cancelTaskDrag);
+    if (!drag) return;
+    drag.cards.forEach(function (item) {
+      item.classList.remove('is-dragging');
+      item.style.transform = '';
+      item.style.transition = '';
+    });
+    drag.container.classList.remove('is-reordering');
+    if (drag.folderGroup) drag.folderGroup.classList.remove('is-dragging');
+  }
+
+  function cancelTaskDrag(event) {
+    var drag = taskDrag;
+    if (!drag) return;
+    if (event && event.pointerId !== drag.pointerId) return;
+    taskDrag = null;
+    cleanTaskDrag(drag);
+  }
+
+  function finishTaskDrag(event) {
+    var drag = taskDrag;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    taskDrag = null;
+
+    if (!drag.dragging) {
+      cleanTaskDrag(drag);
+      return;
+    }
+
+    var oldOrder = drag.cards.map(function (item) { return item.dataset.id; });
+    var oldRects = {};
+    drag.cards.forEach(function (item) {
+      oldRects[item.dataset.id] = item.getBoundingClientRect();
+    });
+
+    var newOrder = oldOrder.filter(function (id) { return id !== drag.card.dataset.id; });
+    newOrder.splice(drag.targetIndex, 0, drag.card.dataset.id);
+
+    var changed = newOrder.join('|') !== oldOrder.join('|');
+    cleanTaskDrag(drag);
+    if (!changed) return;
+
+    reorderTaskGroup(drag.listName, drag.dayKey, newOrder);
+    renderAll();
+    settleReorderedCards(drag.listName, drag.folderId, oldRects);
+  }
+
+  /* Replace only the slots the moved group already owns, so the other list
+     (and any ungrouped rows around a folder) keeps its own order untouched. */
+  function applyIdOrder(array, orderedIds) {
+    var wanted = {};
+    orderedIds.forEach(function (id) { wanted[id] = true; });
+
+    var byId = {};
+    var slots = [];
+    array.forEach(function (item, index) {
+      if (!wanted[item.id]) return;
+      byId[item.id] = item;
+      slots.push(index);
+    });
+
+    var present = orderedIds.filter(function (id) { return !!byId[id]; });
+    slots.forEach(function (slot, index) {
+      array[slot] = byId[present[index]];
+    });
+  }
+
+  function reorderTaskGroup(listName, dayKey, orderedIds) {
+    /* A past day's frozen copy reorders on its own; today and future days
+       also write the live task order so the new plan survives a reload. */
+    if (dayKey >= todayKey) applyIdOrder(state.tasks, orderedIds);
+
+    if (dayKey === todayKey) {
+      syncTodaySnapshot();
+    } else {
+      var record = state.days[dayKey];
+      if (!record) record = state.days[dayKey] = { items: [], done: [] };
+      if (!Array.isArray(record.items)) record.items = [];
+      applyIdOrder(record.items, orderedIds);
+    }
+    save();
+  }
+
+  function settleReorderedCards(listName, folderId, oldRects) {
+    var container = findTaskContainer(listName, folderId);
+    if (!container) return;
+    taskCardsIn(container).forEach(function (card) {
+      var previous = oldRects[card.dataset.id];
+      if (!previous) return;
+      var next = card.getBoundingClientRect();
+      var delta = previous.top - next.top;
+      if (!delta) return;
+
+      card.style.transition = 'none';
+      card.style.transform = 'translateY(' + delta + 'px)';
+      void card.offsetHeight;
+      window.requestAnimationFrame(function () {
+        card.style.transition = '';
+        window.requestAnimationFrame(function () {
+          card.style.transform = '';
+        });
+      });
+      window.setTimeout(function () {
+        if (card.classList.contains('is-dragging')) return;
+        card.style.transition = '';
+        card.style.transform = '';
+      }, 320);
+    });
+  }
+
+  function moveTaskByKeyboard(card, direction) {
+    if (!card || !direction || taskDrag) return;
+    var container = card.parentNode;
+    var cards = taskCardsIn(container);
+    var index = cards.indexOf(card);
+    var next = index + direction;
+    if (index === -1 || next < 0 || next >= cards.length) return;
+
+    var oldRects = {};
+    cards.forEach(function (item) {
+      oldRects[item.dataset.id] = item.getBoundingClientRect();
+    });
+    var order = cards.map(function (item) { return item.dataset.id; });
+    order.splice(index, 1);
+    order.splice(next, 0, card.dataset.id);
+
+    var listName = card.dataset.list;
+    var folderId = containerFolderId(container);
+    reorderTaskGroup(listName, card.dataset.dayKey, order);
+    renderAll();
+    settleReorderedCards(listName, folderId, oldRects);
+
+    var fresh = findTaskContainer(listName, folderId);
+    var focusTarget = null;
+    taskCardsIn(fresh).some(function (item) {
+      if (item.dataset.id !== card.dataset.id) return false;
+      focusTarget = item.querySelector('.task-grip');
+      return true;
+    });
+    if (focusTarget) {
+      try { focusTarget.focus({ preventScroll: true }); } catch (err) { focusTarget.focus(); }
+    }
+  }
+
+  /* -------------------------------- lists -------------------------------- */
 
   function renderLists(flash) {
     /* Read the selected day's own snapshot: a past day shows what it held,
@@ -2922,7 +3391,10 @@
     var nextToday = keyOf(new Date());
     if (nextToday !== todayKey && selectedKey === todayKey) selectedKey = nextToday;
     todayKey = nextToday;
-    if (selectedKey > todayKey) selectedKey = todayKey;
+
+    /* A repaint replaces the rows, so an in-flight gesture has no surface to
+       finish on. Drop it cleanly before the DOM changes beneath it. */
+    if (taskDrag) cancelTaskDrag();
 
     /* Automatic habits settle before anything paints, so Ideal Day,
        Non-Negotiables, the score and the Calendar all read the same state.
@@ -2989,6 +3461,76 @@
     els.fieldWhy.placeholder = 'Where does this take you?';
   }
 
+  function setFolderPicker(folderId) {
+    if (!els.fieldFolder) return;
+    els.fieldFolder.textContent = '';
+
+    var none = document.createElement('option');
+    none.value = '';
+    none.textContent = 'No folder';
+    els.fieldFolder.appendChild(none);
+
+    state.folders.forEach(function (folder) {
+      var option = document.createElement('option');
+      option.value = folder.id;
+      option.textContent = folder.title;
+      els.fieldFolder.appendChild(option);
+    });
+
+    var create = document.createElement('option');
+    create.value = '__new';
+    create.textContent = '＋ New folder…';
+    els.fieldFolder.appendChild(create);
+
+    els.fieldFolder.value = folderById(folderId) ? folderId : '';
+    if (els.fieldFolderName) els.fieldFolderName.value = '';
+    if (els.fieldFolderNameRow) els.fieldFolderNameRow.hidden = true;
+  }
+
+  /* The sheet creates a folder only when the task is saved, so a cancelled
+     edit leaves no orphan behind. An existing name is reused instead of
+     growing a duplicate folder. */
+  function folderChoice() {
+    if (!els.fieldFolder) return { id: '' };
+    var choice = els.fieldFolder.value;
+    if (choice !== '__new') return { id: folderById(choice) ? choice : '' };
+
+    var title = trimText(els.fieldFolderName ? els.fieldFolderName.value : '', MAX_TITLE);
+    if (!title) {
+      showError('Name the folder first.');
+      if (els.fieldFolderName) els.fieldFolderName.focus();
+      return null;
+    }
+
+    var existing = folderByName(title);
+    if (existing) return { id: existing.id };
+
+    var folder = { id: uid(), title: title, collapsed: false };
+    state.folders.push(folder);
+    return { id: folder.id };
+  }
+
+  function bindFolderPicker() {
+    if (!els.fieldFolder) return;
+    els.fieldFolder.addEventListener('change', function () {
+      clearError();
+      var creating = els.fieldFolder.value === '__new';
+      if (els.fieldFolderNameRow) els.fieldFolderNameRow.hidden = !creating;
+      if (!els.fieldFolderName) return;
+      els.fieldFolderName.value = '';
+      if (creating) {
+        window.setTimeout(function () {
+          try { els.fieldFolderName.focus(); } catch (err) {}
+        }, 40);
+      }
+    });
+    if (els.fieldFolderName) {
+      els.fieldFolderName.addEventListener('input', function () {
+        if (els.fieldFolderName.value.trim()) clearError();
+      });
+    }
+  }
+
   function openTaskSheet(task) {
     if (task && task.programId) return;
     editingId = task ? task.id : null;
@@ -2996,6 +3538,7 @@
     els.fieldTitle.value = task ? task.title : '';
     els.fieldWhy.value = task ? task.why : '';
     els.fieldTime.value = task ? task.time : '';
+    setFolderPicker(task ? task.folderId : '');
     els.sheetDelete.hidden = !task;
     clearError();
     applySheetMode();
@@ -3035,9 +3578,15 @@
       time: normalizeTime(els.fieldTime.value)
     };
 
-    /* A new task lands on the exact day being viewed, so a past day can be
-       filled in later. Habits are never switched on by hand: a task earned
-       its place as a habit once it is completed on consecutive Ideal Days. */
+    /* A folder is chosen or created here, not before the form is submitted:
+       cancelling the sheet never leaves an empty folder behind. */
+    var folder = folderChoice();
+    if (!folder) return;
+
+    /* A new task lands on the exact day being viewed, so a past or upcoming
+       day can be filled in. Habits are never switched on by hand: a task
+       earned its place as a habit once it was completed on consecutive Ideal
+       Days. */
     var targetKey = selectedKey;
 
     if (editingId) {
@@ -3046,6 +3595,7 @@
         task.title = data.title;
         task.why = data.why;
         task.time = data.time;
+        task.folderId = folder.id;
         /* Habits keep their automatic status untouched by an edit. */
         if (!task.recurring && !task.date) task.date = targetKey;
         /* A key stored by an older build could be empty (non-ASCII names
@@ -3063,6 +3613,7 @@
             item.title = data.title;
             item.why = data.why;
             item.time = data.time;
+            item.folderId = folder.id;
             if (!item.key) item.key = streakKeyFor(data.title);
           });
         }
@@ -3079,6 +3630,7 @@
         autoHabit: false,
         date: targetKey,
         key: streakKeyFor(data.title),
+        folderId: folder.id,
         createdAt: Date.now()
       };
       state.tasks.unshift(created);
@@ -3091,6 +3643,11 @@
         record.items.unshift(frozenTask(created));
       }
     }
+
+    /* A task saved into a folded folder would vanish the moment the sheet
+       closes; open that folder so the save is visible. */
+    var savedFolder = folderById(folder.id);
+    if (savedFolder) savedFolder.collapsed = false;
 
     save();
     closeSheet();
@@ -3337,6 +3894,7 @@
   });
 
   els.taskForm.addEventListener('submit', saveSheet);
+  bindFolderPicker();
   if (els.accessForm) els.accessForm.addEventListener('submit', handleAccessSubmit);
   if (els.lockBtn) els.lockBtn.addEventListener('click', lockApp);
   if (els.authForm) els.authForm.addEventListener('submit', handleAuthSubmit);

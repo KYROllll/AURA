@@ -32,7 +32,7 @@
   <link rel="icon" href="./icons/favicon.png" sizes="any" type="image/png" />
   <link rel="icon" href="./icons/icon-192.png" sizes="192x192" type="image/png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="./style.css?v=59" />
+  <link rel="stylesheet" href="./style.css?v=60" />
 </head>
 <body>
   <a class="skip" href="#plan">Skip to today's plan</a>
@@ -571,6 +571,23 @@
             <span class="field-label">Time <span class="optional">optional</span></span>
             <input id="fieldTime" type="time" />
           </label>
+
+          <label class="field field-folder">
+            <span class="field-label">Folder <span class="optional">optional</span></span>
+            <select id="fieldFolder"></select>
+          </label>
+
+          <label class="field field-folder-name" id="fieldFolderNameRow" hidden>
+            <span class="field-label">New folder name</span>
+            <input
+              id="fieldFolderName"
+              type="text"
+              dir="auto"
+              maxlength="80"
+              placeholder="e.g. Morning"
+              enterkeyhint="next"
+            />
+          </label>
         </div>
 
         <p class="form-error" id="formError" role="alert" hidden>Give the task a name first.</p>
@@ -617,7 +634,7 @@
     <div class="noscript">AURA needs JavaScript to run your day.</div>
   </noscript>
 
-  <script src="./supabase-client.js?v=59"></script>
-  <script src="./app.js?v=59"></script>
+  <script src="./supabase-client.js?v=60"></script>
+  <script src="./app.js?v=60"></script>
 </body>
 </html>
