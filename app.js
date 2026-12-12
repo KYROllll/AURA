@@ -2988,7 +2988,15 @@
     inner.className = 'folder-body-inner';
     var list = document.createElement('ul');
     list.className = 'task-list task-folder-list';
+    /* Inside a folder the same rule holds: open tasks first, ticked ones sink
+       to the folder's own bottom. The stored order still decides the order
+       within each half, so dragging keeps its meaning. */
+    var activeItems = [];
+    var doneItems = [];
     items.forEach(function (task) {
+      (isDone(task.id, selectedKey) ? doneItems : activeItems).push(task);
+    });
+    activeItems.concat(doneItems).forEach(function (task) {
       list.appendChild(buildCard(task, flash));
     });
     inner.appendChild(list);
@@ -3093,7 +3101,7 @@
 
   /* The pointer decides the destination: a folder head or body files the row
      into that folder, anything else returns it to the ungrouped list. */
-  function dropZoneAt(listName, x, y, cardId, rects) {
+  function dropZoneAt(listName, x, y, cardId, rects, homeGroup) {
     var root = listRootFor(listName);
     if (!root) return null;
     var el = document.elementFromPoint(x, y);
@@ -3110,6 +3118,18 @@
     }
 
     var group = el.closest ? el.closest('.task-folder') : null;
+    /* A pointer in the padding or gap around a folder still belongs to that
+       folder, so a vertical drag inside it never ejects the row by accident. */
+    if (!group) {
+      var groups = folderGroupsIn(root);
+      var nearest = null;
+      groups.forEach(function (candidate) {
+        var rect = candidate.getBoundingClientRect();
+        if (y < rect.top || y > rect.bottom) return;
+        if (!nearest || rect.height < nearest.rect.height) nearest = { group: candidate, rect: rect };
+      });
+      if (nearest) group = nearest.group;
+    }
     if (group && root.contains(group)) {
       var list = group.querySelector('.task-folder-list');
       if (!list) return null;
@@ -3120,6 +3140,25 @@
         group: group,
         index: collapsed ? taskCardsIn(list).length : insertIndex(list)
       };
+    }
+
+    /* Still hovering in the home folder's own band (its rounded top and
+       bottom edges): keep the row filed while it settles. */
+    if (homeGroup) {
+      var homeRect = homeGroup.getBoundingClientRect();
+      if (y >= homeRect.top - DRAG_GAP && y <= homeRect.bottom + DRAG_GAP) {
+        var homeList = homeGroup.querySelector('.task-folder-list');
+        if (homeList) {
+          return {
+            container: homeList,
+            folderId: homeGroup.dataset.folderId || '',
+            group: homeGroup,
+            index: homeGroup.classList.contains('is-collapsed')
+              ? taskCardsIn(homeList).length
+              : insertIndex(homeList)
+          };
+        }
+      }
     }
 
     return { container: root, folderId: '', group: null, index: insertIndex(root) };
@@ -3216,7 +3255,7 @@
     if (event.cancelable) event.preventDefault();
 
     var zone = dropZoneAt(drag.listName, event.clientX, event.clientY,
-      drag.card.dataset.id, drag.rects);
+      drag.card.dataset.id, drag.rects, drag.folderGroup);
     if (zone) {
       drag.targetContainer = zone.container;
       drag.targetFolderId = zone.folderId;
@@ -3599,8 +3638,8 @@
 
   /* --------------------- completed-to-bottom motion ----------------------- */
 
-  /* The top-level rows and folders (not cards nested inside a folder) are what
-     sink and rise, so measuring them is enough for a clean FLIP. */
+  /* Measure every row that can sink or rise: top-level cards, folders and the
+     cards living inside each folder's own list. */
   function captureEntryRects() {
     var rects = {};
     [els.planList, els.nnList].forEach(function (root) {
@@ -3608,6 +3647,14 @@
       Array.prototype.forEach.call(root.children, function (child) {
         if (child.classList.contains('task-folder')) {
           rects['f:' + child.dataset.folderId] = child.getBoundingClientRect();
+          /* Rows inside a folder move on their own too, so capture them under
+             their own key instead of letting the folder carry them silently. */
+          Array.prototype.forEach.call(
+            child.querySelectorAll('.task-folder-list > .task-card'),
+            function (card) {
+              rects['c:' + card.dataset.id] = card.getBoundingClientRect();
+            }
+          );
         } else if (child.classList.contains('task-card')) {
           rects['t:' + child.dataset.id] = child.getBoundingClientRect();
         }
@@ -3617,17 +3664,42 @@
   }
 
   function animateEntryMoves(oldRects) {
+    var moves = [];
     [els.planList, els.nnList].forEach(function (root) {
       if (!root) return;
+      var folderDeltas = {};
+      /* Measure every node before a single transform lands, so a folder that
+         glides down does not inflate its children's own travel. */
       Array.prototype.forEach.call(root.children, function (child) {
-        var key = child.classList.contains('task-folder')
-          ? 'f:' + child.dataset.folderId
-          : child.classList.contains('task-card') ? 't:' + child.dataset.id : '';
-        if (!key || !oldRects[key]) return;
-        var delta = oldRects[key].top - child.getBoundingClientRect().top;
-        if (delta) flipNode(child, delta);
+        if (child.classList.contains('task-folder')) {
+          var folderId = child.dataset.folderId;
+          var previous = oldRects['f:' + folderId];
+          var delta = previous ? previous.top - child.getBoundingClientRect().top : 0;
+          folderDeltas[folderId] = delta || 0;
+          if (delta) moves.push({ node: child, delta: delta });
+        } else if (child.classList.contains('task-card')) {
+          var previousCard = oldRects['t:' + child.dataset.id];
+          if (!previousCard) return;
+          var cardDelta = previousCard.top - child.getBoundingClientRect().top;
+          if (cardDelta) moves.push({ node: child, delta: cardDelta });
+        }
       });
+      Array.prototype.forEach.call(
+        root.querySelectorAll('.task-folder-list > .task-card'),
+        function (card) {
+          var previousCard = oldRects['c:' + card.dataset.id];
+          if (!previousCard) return;
+          var group = card.closest('.task-folder');
+          var folderId = group ? group.dataset.folderId : '';
+          /* The folder's own FLIP already moves its cards; only the remaining
+             shift inside the folder is animated here. */
+          var cardDelta = previousCard.top - card.getBoundingClientRect().top -
+            (folderDeltas[folderId] || 0);
+          if (cardDelta) moves.push({ node: card, delta: cardDelta });
+        }
+      );
     });
+    moves.forEach(function (move) { flipNode(move.node, move.delta); });
   }
 
   function moveTaskByKeyboard(card, direction) {
